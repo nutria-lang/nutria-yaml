@@ -1,0 +1,184 @@
+pkg main
+
+import yaml
+import core/test
+import io/text
+import os/cli
+import collections/list
+import collections/dict
+import enc/json
+
+fun Main() {
+    let args = cli.Args()
+    if Len(args) < 1 || Len(args) > 2 || (Len(args) == 2 && args[1] != "parse") { cli.Fail("usage: nutria smoke.nutria <path> [parse]") }
+    match text.TryLoad(args[0]) {
+        ok(source) {
+            let parsed = yaml.TryParse(source)
+            if !parsed.ok {
+                cli.Fail(text.Format("{}:{} {}", parsed.span.line, parsed.span.column, parsed.code))
+            }
+            if Len(args) == 2 { Println("ok"); ret }
+            let output = []
+            let state = {"active": {}, "visits": 0}
+            collectUses(parsed.document, yaml.Root(parsed.document), output, state, -1, 0)
+            Println(json.Dumps(output))
+        }
+        err(code, _) { cli.Fail(code) }
+    }
+}
+
+fun collectUses(doc, id, output, state, aliasSite, depth) {
+    state["visits"] += 1
+    if state["visits"] > 16384 || depth > 64 { cli.Fail("incomplete: walk limit") }
+    if dict.Get(state["active"], id, false) { cli.Fail("incomplete: alias cycle") }
+    state["active"][id] = true
+    let kind = yaml.Kind(doc, id)
+    if kind == "mapping" {
+        for pair := yaml.Entries(doc, id) {
+            let (key, value) = pair
+            if yaml.Text(doc, key) == "uses" {
+                let at = yaml.Span(doc, value)
+                let target = value
+                if yaml.Kind(doc, target) == "alias" { target = yaml.AliasTarget(doc, target) }
+                if yaml.Kind(doc, target) != "scalar" { cli.Fail("incomplete: uses is not a scalar") }
+                let item = {"text": yaml.Text(doc, target), "start": at.startByte, "end": at.endByte, "line": at.line, "column": at.column}
+                if aliasSite >= 0 {
+                    let useAt = yaml.Span(doc, aliasSite)
+                    item["aliasStart"] = useAt.startByte
+                    item["aliasEnd"] = useAt.endByte
+                }
+                list.Append(output, item)
+            } else {
+                collectUses(doc, value, output, state, aliasSite, depth + 1)
+            }
+        }
+    }
+    if kind == "sequence" {
+        for child := yaml.Items(doc, id) { collectUses(doc, child, output, state, aliasSite, depth + 1) }
+    }
+    if kind == "alias" {
+        let use = aliasSite
+        if use < 0 { use = id }
+        collectUses(doc, yaml.AliasTarget(doc, id), output, state, use, depth + 1)
+    }
+    state["active"][id] = false
+}
+
+test "UTF-8 and CRLF offsets address original bytes" {
+    let out = yaml.TryParse("note: café\r\nuses: actions/checkout@v4 # tail\r\n")
+    test.Equal(out.ok, true)
+    let d = out.document
+    let (_, v) = yaml.Entries(d, yaml.Root(d))[1]
+    let s = yaml.Span(d, v)
+    test.Equal(s.startByte, 19)
+    test.Equal(s.endByte, 38)
+    test.Equal(s.line, 2)
+    test.Equal(s.column, 7)
+}
+test "flow, Unicode escapes and literal block raw ranges" {
+    let out = yaml.TryParse("meta: { \"é\": 0, uses: \"actions/checkout\\u0040v4\" } # tail\r\n")
+    test.Equal(out.ok, true)
+    let d = out.document
+    let (_, meta) = yaml.Entries(d, yaml.Root(d))[0]
+    let (_, v) = yaml.Entries(d, meta)[1]
+    test.Equal(yaml.Text(d, v), "actions/checkout@v4")
+    test.Equal(yaml.Span(d, v).startByte, 23)
+    test.Equal(yaml.Span(d, v).endByte, 49)
+    let blk = yaml.TryParse("run: |-\r\n  echo café\r\n  echo done\r\nnext: yes\r\n")
+    test.Equal(blk.ok, true)
+    let b = blk.document
+    let (_, script) = yaml.Entries(b, yaml.Root(b))[0]
+    test.Equal(yaml.Text(b, script), "echo café\necho done")
+    test.Equal(yaml.Span(b, script).startByte, 5)
+    test.Equal(yaml.Span(b, script).endByte, 36)
+}
+test "duplicates in order and aliases resolve to their preceding definitions" {
+    let out = yaml.TryParse("uses: first\nuses: second\nfirst: &ref one\nold: *ref\nsecond: &ref two\nused: *ref # tail\n")
+    test.Equal(out.ok, true)
+    let d = out.document
+    let entries = yaml.Entries(d, yaml.Root(d))
+    test.Equal(Len(entries), 6)
+    let (keyA, valueA) = entries[0]
+    let (keyB, valueB) = entries[1]
+    let (_, old) = entries[3]
+    let (_, recent) = entries[5]
+    test.Equal(yaml.Text(d, keyA), "uses")
+    test.Equal(yaml.Text(d, keyB), "uses")
+    test.Equal(yaml.Text(d, valueA), "first")
+    test.Equal(yaml.Text(d, valueB), "second")
+    test.Equal(yaml.Kind(d, old), "alias")
+    test.Equal(yaml.Text(d, yaml.AliasTarget(d, old)), "one")
+    test.Equal(yaml.Text(d, yaml.AliasTarget(d, recent)), "two")
+    test.Equal(yaml.Span(d, recent).endByte - yaml.Span(d, recent).startByte, 4)
+    list.Pop(entries)
+    test.Equal(Len(yaml.Entries(d, yaml.Root(d))), 6)
+}
+test "reused jobs retain separate spans and a shared target" {
+    let out = yaml.TryParse("jobs:\n  template: &job\n    steps:\n      - uses: actions/checkout@v4\n  first: *job\n  second: *job\n")
+    test.Equal(out.ok, true)
+    let d = out.document
+    let (_, jobs) = yaml.Entries(d, yaml.Root(d))[0]
+    let (_, template) = yaml.Entries(d, jobs)[0]
+    let (_, first) = yaml.Entries(d, jobs)[1]
+    let (_, second) = yaml.Entries(d, jobs)[2]
+    test.Equal(yaml.AliasTarget(d, first), template)
+    test.Equal(yaml.AliasTarget(d, second), template)
+    test.Equal(yaml.Span(d, first).line, 5)
+    test.Equal(yaml.Span(d, second).line, 6)
+}
+test "reject extra documents and unsupported or malformed content" {
+    let more = yaml.TryParse("a: 1\n---\nb: 2\n")
+    test.Equal(more.ok, false)
+    test.Equal(more.code, "multiple_documents")
+    test.Equal(more.span.startByte, 5)
+    test.Equal(yaml.TryParse("# only comment").code, "empty_document")
+    test.Equal(yaml.TryParse("a: *missing").code, "undefined_alias")
+    test.Equal(yaml.TryParse("a: !thing foo").code, "unsupported_syntax")
+    test.Equal(yaml.TryParse("a: >\n  fold\n").code, "unsupported_folded_scalar")
+    test.Equal(yaml.TryParse("a: [1,2").code, "unterminated_flow")
+    test.Equal(yaml.TryParse("a: \"\\uD800\"").code, "invalid_escape")
+    test.Equal(yaml.TryParse("a:\n\tb: c").code, "tab_indent")
+}
+test "document marker, BOM, escapes, and no scalar coercion" {
+    let out = yaml.TryParse("\ufeff---\non: yes\nunicode: \"\\U0001f600\"\n...")
+    test.Equal(out.ok, true)
+    let d = out.document
+    let (key, val) = yaml.Entries(d, yaml.Root(d))[0]
+    let (_, emoji) = yaml.Entries(d, yaml.Root(d))[1]
+    test.Equal(yaml.Text(d, key), "on")
+    test.Equal(yaml.Text(d, val), "yes")
+    test.Equal(yaml.Text(d, emoji), "😀")
+}
+test "depth limit is a structured rejection" {
+    let deep = "a: " + text.Repeat("[", 36) + "x" + text.Repeat("]", 36)
+    test.Equal(yaml.TryParse(deep).code, "depth_limit")
+}
+
+
+test "smoke traversal visits each use of a shared job" {
+    let out = yaml.TryParse("jobs:\n  template: &job\n    steps:\n      - uses: actions/checkout@v4\n  first: *job\n  second: *job\n")
+    let doc = out.document
+    let results = []
+    collectUses(doc, yaml.Root(doc), results, {"active": {}, "visits": 0}, -1, 0)
+    test.Equal(Len(results), 3)
+    test.Equal(results[1]["aliasStart"], 77)
+    test.Equal(results[2]["aliasStart"], 92)
+}
+
+test "unsupported spans and character cases fail closed" {
+    test.Equal(yaml.TryParse("a: one\rb: two").code, "unsupported_bare_cr")
+    test.Equal(yaml.TryParse("a: \ufffd").code, "unsupported_character")
+    test.Equal(yaml.TryParse("a: \x01").code, "unsupported_character")
+    test.Equal(yaml.TryParse("a:\n  <<: *one").code, "unsupported_merge_key")
+    test.Equal(yaml.TryParse("a: [1, 2]\n  continued").code, "unexpected_content")
+}
+
+test "small source-backed documents expose no mutable nodes" {
+    let parsed = yaml.TryParse("a: [1, 2]\n")
+    let d = parsed.document
+    let (_, seq) = yaml.Entries(d, yaml.Root(d))[0]
+    let view = yaml.Items(d, seq)
+    let removed = list.Pop(view)
+    test.Equal(yaml.Text(d, removed), "2")
+    test.Equal(Len(yaml.Items(d, seq)), 2)
+}
