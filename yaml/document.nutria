@@ -5,22 +5,30 @@ import io/text
 
 // Byte offsets are zero-based and half-open. Display positions are one-based Unicode columns.
 rec SourceSpan { startByte: Int, endByte: Int, line: Int, column: Int, endLine: Int, endColumn: Int }
+
 // Stock Nutria cannot construct a Result. Use a read-only record for parse failures.
 rec ParseOutcome { ok: Bool, document, code: String, span }
+
 // The public document stores only immutable records, IDs, and scalars. The mutable node arena is discarded after parsing.
 rec Document { root: Int, index, count: Int }
 rec node { kind: String, value: String, span, target: Int, first: Int, next: Int }
 rec branch { left, right }
+
 // Rows are indexed by code points: end excludes CRLF; after includes it.
 rec row { start: Int, body: Int, end: Int, after: Int }
 rec point { offset: Int, line: Int, column: Int }
 rec inlineValue { id: Int, end: Int }
 
-// Node IDs are valid only within their document. AliasTarget returns -1 for non-alias nodes.
+// Root returns the root node ID, which is valid only within its document.
 fun Root(doc) Int { ret doc.root }
+
 fun Kind(doc, id: Int) String { ret lookup(doc, id).kind }
+
 fun Text(doc, id: Int) String { ret lookup(doc, id).value }
+
 fun Span(doc, id: Int) { ret lookup(doc, id).span }
+
+// AliasTarget returns the linked anchor node ID, or -1 for a non-alias.
 fun AliasTarget(doc, id: Int) Int { ret lookup(doc, id).target }
 
 // Keys and values alternate in the sibling chain; no lookup can silently drop a duplicate key.
@@ -38,6 +46,7 @@ fun Entries(doc, id: Int) {
     }
     ret result
 }
+
 // Return a fresh list so callers can rearrange their view without changing the document.
 fun Items(doc, id: Int) {
     let result = []
@@ -92,6 +101,7 @@ fun makeSpan(ctx, a, b) {
     let finish = atPoint(ctx, b)
     ret SourceSpan { startByte: start.offset, endByte: finish.offset, line: start.line, column: start.column, endLine: finish.line, endColumn: finish.column }
 }
+
 // Locate the row and map back to the original UTF-8 input; never infer ranges from decoded text.
 fun atPoint(ctx, at) {
     let lines = ctx["lines"]
@@ -121,6 +131,7 @@ fun fail(ctx, code, at) Int {
     }
     ret -1
 }
+
 // Binding on node creation lets aliases point to the latest preceding definition, even before its children are read.
 fun create(ctx, k, at, anchor) Int {
     let nodes = ctx["nodes"]
@@ -134,6 +145,7 @@ fun create(ctx, k, at, anchor) Int {
     }
     ret id
 }
+
 fun link(ctx, parent, prev, id) {
     let nodes = ctx["nodes"]
     if prev < 0 {
@@ -153,37 +165,45 @@ fun cut(ctx, a, b) String {
 }
 
 fun horizontal(ch) Bool { ret ch == " " || ch == "\t" }
+
 fun skipSpace(chars, a, b) Int {
     let i = a
     for i < b && horizontal(chars[i]) { i += 1 }
     ret i
 }
+
 fun trimEnd(chars, a, b) Int {
     let i = b
     for i > a && horizontal(chars[i - 1]) { i -= 1 }
     ret i
 }
+
 fun inlineEnd(chars, a, b) Bool {
     ret a >= b || chars[a] == "#"
 }
+
 fun trivia(ctx, r) Bool {
     ret r.body >= r.end || ctx["chars"][r.body] == "#"
 }
+
 fun skipTrivia(ctx) {
     let lines = ctx["lines"]
     let i = ctx["row"]
     for i < Len(lines) && trivia(ctx, lines[i]) { i += 1 }
     ctx["row"] = i
 }
+
 fun dash(chars, at, end) Bool {
     ret at < end && chars[at] == "-" && (at + 1 == end || horizontal(chars[at + 1]))
 }
+
 fun marker(ctx, r, ch) Bool {
     let c = ctx["chars"]
     let i = r.body
     ret i == r.start && i + 3 <= r.end && c[i] == ch && c[i + 1] == ch && c[i + 2] == ch &&
     (i + 3 == r.end || horizontal(c[i + 3]))
 }
+
 fun indentation(r) Int { ret r.body - r.start }
 
 fun addRow(rows, chars, start, stop, after) {
@@ -280,6 +300,7 @@ fun TryParse(source: String) {
     let count = Len(ctx["nodes"])
     ret ParseOutcome { ok: true, document: Document { root: root, index: freeze(ctx, 0, count), count: count }, code: "", span: spanForRoot(ctx, root) }
 }
+
 fun spanForRoot(ctx, root) {
     let rootNode = ctx["nodes"][root]
     ret makeSpan(ctx, rootNode["start"], rootNode["end"])
