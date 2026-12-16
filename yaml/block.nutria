@@ -130,7 +130,7 @@ fun mapping(ctx, first, depth, anchor, sep) Int {
     if depth > 32 {
         ret fail(ctx, "depth_limit", first)
     }
-    let id = create(ctx, "mapping", first, anchor)
+    let id = create(ctx, NodeKind.Mapping, first, anchor)
     if id < 0 {
         ret -1
     }
@@ -153,7 +153,7 @@ fun mapping(ctx, first, depth, anchor, sep) Int {
         if parsed.id < 0 {
             ret -1
         }
-        if parsed.end != kEnd || ctx["nodes"][parsed.id]["kind"] != "scalar" {
+        if parsed.end != kEnd || ctx["nodes"][parsed.id]["kind"] != NodeKind.Scalar {
             ret fail(ctx, "unsupported_mapping_key", at)
         }
 
@@ -185,7 +185,7 @@ fun sequence(ctx, depth, anchor) Int {
     let c = ctx["chars"]
     let first = ls[ctx["row"]]
     let indent = indentation(first)
-    let id = create(ctx, "sequence", first.body, anchor)
+    let id = create(ctx, NodeKind.Sequence, first.body, anchor)
     if id < 0 {
         ret -1
     }
@@ -249,7 +249,7 @@ fun rest(ctx, r, from, base, depth, inherited, indentless) Int {
                 ret block(ctx, depth, anchor)
             }
         }
-        ret create(ctx, "scalar", from, anchor)
+        ret create(ctx, NodeKind.Scalar, from, anchor)
     }
     if c[at] == "|" {
         ret literalBlock(ctx, r, at, base, anchor)
@@ -286,7 +286,7 @@ fun literalBlock(ctx, header, at, base, anchor) Int {
     if !inlineEnd(c, p, header.end) {
         ret fail(ctx, "unsupported_block_header", p)
     }
-    let id = create(ctx, "scalar", at, anchor)
+    let id = create(ctx, NodeKind.Scalar, at, anchor)
     if id < 0 {
         ret -1
     }

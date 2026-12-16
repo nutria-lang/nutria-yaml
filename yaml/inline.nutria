@@ -68,7 +68,7 @@ fun inline(ctx, at, end, depth, parentAnchor, flow) {
         if target < 0 {
             ret badInline(ctx, "undefined_alias", a)
         }
-        let id = create(ctx, "alias", a, "")
+        let id = create(ctx, NodeKind.Alias, a, "")
         if id < 0 {
             ret inlineValue { id: -1, end: a }
         }
@@ -107,7 +107,7 @@ fun inline(ctx, at, end, depth, parentAnchor, flow) {
     if stop == a {
         ret badInline(ctx, "expected_value", a)
     }
-    let id = create(ctx, "scalar", a, anchor)
+    let id = create(ctx, NodeKind.Scalar, a, anchor)
     if id < 0 {
         ret inlineValue { id: -1, end: a }
     }
@@ -122,10 +122,10 @@ fun flowItems(ctx, at, end, depth, anchor) {
     let c = ctx["chars"]
     let isMap = c[at] == "{"
     let closing = "]"
-    let k = "sequence"
+    let k = NodeKind.Sequence
     if isMap {
         closing = "}"
-        k = "mapping"
+        k = NodeKind.Mapping
     }
     let id = create(ctx, k, at, anchor)
     if id < 0 {
@@ -153,14 +153,14 @@ fun flowItems(ctx, at, end, depth, anchor) {
             if key.id < 0 {
                 ret key
             }
-            if key.end != limit || ctx["nodes"][key.id]["kind"] != "scalar" {
+            if key.end != limit || ctx["nodes"][key.id]["kind"] != NodeKind.Scalar {
                 ret badInline(ctx, "unsupported_flow_key", p)
             }
             link(ctx, id, prev, key.id)
             prev = key.id
             p = skipSpace(c, colon + 1, end)
             if p < end && (c[p] == closing || c[p] == ",") {
-                let empty = create(ctx, "scalar", colon + 1, "")
+                let empty = create(ctx, NodeKind.Scalar, colon + 1, "")
                 if empty < 0 {
                     ret inlineValue { id: -1, end: p }
                 }
@@ -216,7 +216,7 @@ fun quoted(ctx, at, end, anchor) {
                 segment = i
                 continue
             }
-            let id = create(ctx, "scalar", at, anchor)
+            let id = create(ctx, NodeKind.Scalar, at, anchor)
             if id < 0 {
                 ret inlineValue { id: -1, end: at }
             }
