@@ -8,6 +8,7 @@ import collections/list
 import collections/dict
 import enc/json
 
+// This example buffers findings before printing; a parse or traversal failure never emits a partial success.
 fun Main() {
     let args = cli.Args()
     if Len(args) < 1 || Len(args) > 2 || (Len(args) == 2 && args[1] != "parse") { cli.Fail("usage: nutria smoke.nutria <path> [parse]") }
@@ -27,6 +28,7 @@ fun Main() {
     }
 }
 
+// Only guard the active path. A global visited set would miss a shared job reused at a second location.
 fun collectUses(doc, id, output, state, aliasSite, depth) {
     state["visits"] += 1
     if state["visits"] > 16384 || depth > 64 { cli.Fail("incomplete: walk limit") }
@@ -42,6 +44,7 @@ fun collectUses(doc, id, output, state, aliasSite, depth) {
                 if yaml.Kind(doc, target) == "alias" { target = yaml.AliasTarget(doc, target) }
                 if yaml.Kind(doc, target) != "scalar" { cli.Fail("incomplete: uses is not a scalar") }
                 let item = {"text": yaml.Text(doc, target), "start": at.startByte, "end": at.endByte, "line": at.line, "column": at.column}
+                // Keep the original value span and report where the surrounding job or steps were reused.
                 if aliasSite >= 0 {
                     let useAt = yaml.Span(doc, aliasSite)
                     item["aliasStart"] = useAt.startByte

@@ -3,6 +3,7 @@ pkg yaml
 import collections/list
 import io/text
 
+// Allow document markers, but never return the first document as success if a second one follows.
 fun parseDocument(ctx) Int {
     skipTrivia(ctx)
     let lines = ctx["lines"]
@@ -49,6 +50,7 @@ fun block(ctx, depth, anchor) Int {
     ret rest(ctx, r, r.body, indentation(r), depth, anchor, false)
 }
 
+// A plain colon only separates a key in the supported contexts; colons in URLs and quoted text remain data.
 fun keyColon(c, start, end, flow) Int {
     if start >= end { ret -1 }
     let first = c[start]
@@ -78,6 +80,7 @@ fun keyColon(c, start, end, flow) Int {
     ret -1
 }
 
+// first may fall after a sequence dash. Its column controls how following entries align.
 fun mapping(ctx, first, depth, anchor) Int {
     let ls = ctx["lines"]
     let c = ctx["chars"]
@@ -140,6 +143,7 @@ fun sequence(ctx, depth, anchor) Int {
     ret id
 }
 
+// The parent already consumed the current row. A value with no inline content may take the next indented block.
 fun rest(ctx, r, from, base, depth, inherited, indentless) Int {
     let c = ctx["chars"]
     let at = skipSpace(c, from, r.end)
@@ -159,6 +163,7 @@ fun rest(ctx, r, from, base, depth, inherited, indentless) Int {
             let next = ls[ctx["row"]]
             let ind = indentation(next)
             if c[next.body] == "\t" { ret fail(ctx, "tab_indent", next.body) }
+            // An indentless sequence can be a mapping value, but a sibling mapping at the same indent cannot.
             if ind > base || (indentless && ind == base && dash(c, next.body, next.end)) {
                 ret block(ctx, depth, anchor)
             }
@@ -174,6 +179,7 @@ fun rest(ctx, r, from, base, depth, inherited, indentless) Int {
     ret one.id
 }
 
+// Keep consumed source ranges intact while normalizing CRLF and applying YAML chomping to the decoded value.
 fun literalBlock(ctx, header, at, base, anchor) Int {
     let c = ctx["chars"]
     let lines = ctx["lines"]
@@ -216,6 +222,7 @@ fun literalBlock(ctx, header, at, base, anchor) Int {
         rawEnd = r.after
         i += 1
     }
+    // Only the trailing newline run is affected by the chomping marker.
     if pending > 0 {
         if mode == "+" { list.Append(pieces, text.Repeat("\n", pending)) }
         elseif mode != "-" && anyText { list.Append(pieces, "\n") }

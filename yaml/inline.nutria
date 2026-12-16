@@ -74,6 +74,7 @@ fun inline(ctx, at, end, depth, parentAnchor, flow) {
     ret inlineValue { id: id, end: stop }
 }
 
+// Flow collections are limited to the current source row. Missing closing punctuation is an error, not an empty collection.
 fun flowItems(ctx, at, end, depth, anchor) {
     let c = ctx["chars"]
     let isMap = c[at] == "{"
@@ -126,6 +127,7 @@ fun flowItems(ctx, at, end, depth, anchor) {
     ret badInline(ctx, "unterminated_flow", end)
 }
 
+// Copy unchanged text in runs and decode only escapes; keep the span on the original quoted token.
 fun quoted(ctx, at, end, anchor) {
     let c = ctx["chars"]
     let q = c[at]
@@ -204,6 +206,7 @@ fun escape(ctx, at, end) {
         if value < 0 { ret ("", -1) }
         code = code * 16 + value
     }
+    // Only valid Unicode scalar values reach the JSON decoder. Non-BMP values are passed as a JSON surrogate pair.
     if code > 1114111 || (code >= 55296 && code <= 57343) { ret ("", -1) }
     let raw = ""
     if code <= 65535 { raw = hexEscape(code) }
