@@ -11,7 +11,11 @@ rec ParseOutcome { ok: Bool, document, code: String, span }
 
 // The public document stores only immutable records, IDs, and scalars. The mutable node arena is discarded after parsing.
 rec Document { root: Int, index, count: Int }
-rec node { kind: String, value: String, span, target: Int, first: Int, next: Int }
+// Invalid is returned for an ID outside the document.
+enum NodeKind { Invalid, Mapping, Sequence, Scalar, Alias }
+
+// Child and sibling links are read-only Nodes or null. Alias targets remain IDs.
+rec Node { id: Int, kind: NodeKind, value: String, span, target: Int, first, next }
 rec branch { left, right }
 
 // Rows are indexed by code points: end excludes CRLF; after includes it.
@@ -22,27 +26,27 @@ rec inlineValue { id: Int, end: Int }
 // Root returns the root node ID, which is valid only within its document.
 fun Root(doc) Int { ret doc.root }
 
-fun Kind(doc, id: Int) String { ret lookup(doc, id).kind }
+fun Kind(doc, id: Int) NodeKind { ret NodeAt(doc, id).kind }
 
-fun Text(doc, id: Int) String { ret lookup(doc, id).value }
+fun Text(doc, id: Int) String { ret NodeAt(doc, id).value }
 
-fun Span(doc, id: Int) { ret lookup(doc, id).span }
+fun Span(doc, id: Int) { ret NodeAt(doc, id).span }
 
 // AliasTarget returns the linked anchor node ID, or -1 for a non-alias.
-fun AliasTarget(doc, id: Int) Int { ret lookup(doc, id).target }
+fun AliasTarget(doc, id: Int) Int { ret NodeAt(doc, id).target }
 
 // Keys and values alternate in the sibling chain; no lookup can silently drop a duplicate key.
 fun Entries(doc, id: Int) {
     let result = []
-    let parent = lookup(doc, id)
-    if parent.kind != "mapping" {
+    let parent = NodeAt(doc, id)
+    if parent.kind != NodeKind.Mapping {
         ret result
     }
     let key = parent.first
-    for key >= 0 {
-        let value = lookup(doc, key).next
-        list.Append(result, (key, value))
-        key = lookup(doc, value).next
+    for key != null {
+        let value = key.next
+        list.Append(result, (key.id, value.id))
+        key = value.next
     }
     ret result
 }
@@ -50,22 +54,22 @@ fun Entries(doc, id: Int) {
 // Return a fresh list so callers can rearrange their view without changing the document.
 fun Items(doc, id: Int) {
     let result = []
-    let parent = lookup(doc, id)
-    if parent.kind != "sequence" {
+    let parent = NodeAt(doc, id)
+    if parent.kind != NodeKind.Sequence {
         ret result
     }
     let item = parent.first
-    for item >= 0 {
-        list.Append(result, item)
-        item = lookup(doc, item).next
+    for item != null {
+        list.Append(result, item.id)
+        item = item.next
     }
     ret result
 }
 
-// The immutable index splits contiguous ID ranges at their midpoint, so access is logarithmic.
-fun lookup(doc, id: Int) {
+// Fetch a read-only Node by ID. Its structural links can be followed without another lookup.
+fun NodeAt(doc, id: Int) {
     if id < 0 || id >= doc.count {
-        ret node { kind: "", value: "", span: zeroSpan(), target: -1, first: -1, next: -1 }
+        ret Node { id: -1, kind: NodeKind.Invalid, value: "", span: zeroSpan(), target: -1, first: null, next: null }
     }
 
     let lo = 0
@@ -85,13 +89,28 @@ fun lookup(doc, id: Int) {
     ret tree
 }
 
-fun freeze(ctx, start, end) {
+// Structural links always point to higher IDs, so freeze right to left.
+fun freeze(ctx, start, end, frozen, last) {
     if end - start == 1 {
         let entry = ctx["nodes"][start]
-        ret node { kind: entry["kind"], value: entry["value"], span: makeSpan(ctx, entry["start"], entry["end"]), first: entry["first"], next: entry["next"], target: entry["target"] }
+        let first = entry["first"]
+        let next = entry["next"]
+        let firstNode = null
+        let nextNode = null
+        if first >= 0 {
+            firstNode = frozen[last - first]
+        }
+        if next >= 0 {
+            nextNode = frozen[last - next]
+        }
+        let ready = Node { id: start, kind: entry["kind"], value: entry["value"], span: makeSpan(ctx, entry["start"], entry["end"]), first: firstNode, next: nextNode, target: entry["target"] }
+        list.Append(frozen, ready)
+        ret ready
     }
     let mid = (start + end) / 2
-    ret branch { left: freeze(ctx, start, mid), right: freeze(ctx, mid, end) }
+    let right = freeze(ctx, mid, end, frozen, last)
+    let left = freeze(ctx, start, mid, frozen, last)
+    ret branch { left: left, right: right }
 }
 
 fun zeroSpan() { ret SourceSpan { startByte: 0, endByte: 0, line: 1, column: 1, endLine: 1, endColumn: 1 } }
@@ -109,10 +128,12 @@ fun atPoint(ctx, at) {
         ret point { offset: ctx["bytes"][at], line: 1, column: at - lines[0].start + 1 }
     }
     let lo = ctx["hint"]
-    // Freezing consecutive nodes usually stays on the same row or moves down one.
-    // A parent can end many rows after its first child, so allow jumps both ways.
+    // Adjacent nodes often share a row or are one row apart. Parent spans can jump farther.
     if at >= lines[lo].after && lo + 1 < Len(lines) {
         lo += 1
+    }
+    elseif at < lines[lo].start && lo > 0 {
+        lo -= 1
     }
     if at < lines[lo].start || (at >= lines[lo].after && lo + 1 < Len(lines)) {
         lo = findRow(lines, at)
@@ -150,7 +171,7 @@ fun fail(ctx, code, at) Int {
 }
 
 // Binding on node creation lets aliases point to the latest preceding definition, even before its children are read.
-fun create(ctx, k, at, anchor) Int {
+fun create(ctx, k: NodeKind, at, anchor) Int {
     let nodes = ctx["nodes"]
     let id = Len(nodes)
     if id >= 8192 {
@@ -315,7 +336,7 @@ fun TryParse(source: String) {
     }
 
     let count = Len(ctx["nodes"])
-    ret ParseOutcome { ok: true, document: Document { root: root, index: freeze(ctx, 0, count), count: count }, code: "", span: spanForRoot(ctx, root) }
+    ret ParseOutcome { ok: true, document: Document { root: root, index: freeze(ctx, 0, count, [], count - 1), count: count }, code: "", span: spanForRoot(ctx, root) }
 }
 
 fun spanForRoot(ctx, root) {

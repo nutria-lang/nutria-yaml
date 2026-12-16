@@ -28,7 +28,7 @@ fun Main() {
 
             let output = []
             let state = {"active": {}, "visits": 0}
-            collectUses(parsed.document, yaml.Root(parsed.document), output, state, -1, 0)
+            collectUses(parsed.document, yaml.NodeAt(parsed.document, yaml.Root(parsed.document)), output, state, -1, 0)
             Println(json.Dumps(output))
         }
         err(code, _) { cli.Fail(code) }
@@ -36,57 +36,66 @@ fun Main() {
 }
 
 // Only guard the active path. A global visited set would miss a shared job reused at a second location.
-fun collectUses(doc, id, output, state, aliasSite, depth) {
+fun collectUses(doc, node, output, state, aliasSite, depth) {
     state["visits"] += 1
     if state["visits"] > 16384 || depth > 64 {
         cli.Fail("incomplete: walk limit")
     }
-    if dict.Get(state["active"], id, false) {
+    if dict.Get(state["active"], node.id, false) {
         cli.Fail("incomplete: alias cycle")
     }
 
-    state["active"][id] = true
+    state["active"][node.id] = true
 
-    let kind = yaml.Kind(doc, id)
-    if kind == "mapping" {
-        for pair := yaml.Entries(doc, id) {
-            let (key, value) = pair
-            if yaml.Text(doc, key) == "uses" {
-                let at = yaml.Span(doc, value)
-                let target = value
-                if yaml.Kind(doc, target) == "alias" {
-                    target = yaml.AliasTarget(doc, target)
-                }
-                if yaml.Kind(doc, target) != "scalar" {
-                    cli.Fail("incomplete: uses is not a scalar")
-                }
-                let item = {"text": yaml.Text(doc, target), "start": at.startByte, "end": at.endByte, "line": at.line, "column": at.column}
-                // Keep the original value span and report where the surrounding job or steps were reused.
-                if aliasSite >= 0 {
-                    let useAt = yaml.Span(doc, aliasSite)
-                    item["aliasStart"] = useAt.startByte
-                    item["aliasEnd"] = useAt.endByte
-                }
-                list.Append(output, item)
-            } else {
+    if node.kind == yaml.NodeKind.Mapping {
+        let key = node.first
+        for key != null {
+            let value = key.next
+            if key.value == "uses" {
+                collectReference(doc, value, output, aliasSite)
+            }
+            else {
                 collectUses(doc, value, output, state, aliasSite, depth + 1)
             }
+            key = value.next
         }
     }
-
-    if kind == "sequence" {
-        for child := yaml.Items(doc, id) { collectUses(doc, child, output, state, aliasSite, depth + 1) }
-    }
-
-    if kind == "alias" {
-        let use = aliasSite
-        if use < 0 {
-            use = id
+    elseif node.kind == yaml.NodeKind.Sequence {
+        let child = node.first
+        for child != null {
+            collectUses(doc, child, output, state, aliasSite, depth + 1)
+            child = child.next
         }
-        collectUses(doc, yaml.AliasTarget(doc, id), output, state, use, depth + 1)
+    }
+    elseif node.kind == yaml.NodeKind.Alias {
+        let site = aliasSite
+        if site < 0 {
+            site = node.id
+        }
+        collectUses(doc, yaml.NodeAt(doc, node.target), output, state, site, depth + 1)
     }
 
-    state["active"][id] = false
+    state["active"][node.id] = false
+}
+
+fun collectReference(doc, value, output, aliasSite) {
+    let at = value.span
+    let target = value
+    if target.kind == yaml.NodeKind.Alias {
+        target = yaml.NodeAt(doc, target.target)
+    }
+    if target.kind != yaml.NodeKind.Scalar {
+        cli.Fail("incomplete: uses is not a scalar")
+    }
+
+    let item = {"text": target.value, "start": at.startByte, "end": at.endByte, "line": at.line, "column": at.column}
+    // Keep the value span and report where its surrounding job or steps were reused.
+    if aliasSite >= 0 {
+        let useAt = yaml.Span(doc, aliasSite)
+        item["aliasStart"] = useAt.startByte
+        item["aliasEnd"] = useAt.endByte
+    }
+    list.Append(output, item)
 }
 
 test "UTF-8 and CRLF offsets address original bytes" {
@@ -133,7 +142,7 @@ test "duplicates in order and aliases resolve to their preceding definitions" {
     test.Equal(yaml.Text(d, keyB), "uses")
     test.Equal(yaml.Text(d, valueA), "first")
     test.Equal(yaml.Text(d, valueB), "second")
-    test.Equal(yaml.Kind(d, old), "alias")
+    test.Equal(yaml.Kind(d, old) == yaml.NodeKind.Alias, true)
     test.Equal(yaml.Text(d, yaml.AliasTarget(d, old)), "one")
     test.Equal(yaml.Text(d, yaml.AliasTarget(d, recent)), "two")
     test.Equal(yaml.Span(d, recent).endByte - yaml.Span(d, recent).startByte, 4)
@@ -190,7 +199,7 @@ test "smoke traversal visits each use of a shared job" {
     let out = yaml.TryParse("jobs:\n  template: &job\n    steps:\n      - uses: actions/checkout@v4\n  first: *job\n  second: *job\n")
     let doc = out.document
     let results = []
-    collectUses(doc, yaml.Root(doc), results, {"active": {}, "visits": 0}, -1, 0)
+    collectUses(doc, yaml.NodeAt(doc, yaml.Root(doc)), results, {"active": {}, "visits": 0}, -1, 0)
     test.Equal(Len(results), 3)
     test.Equal(results[1]["aliasStart"], 77)
     test.Equal(results[2]["aliasStart"], 92)
@@ -242,4 +251,29 @@ test "row hints handle backward jumps, comments, CRLF and literal EOF" {
     test.Equal(yaml.Span(doc, c).endLine, 6)
     test.Equal(yaml.Span(doc, c).endColumn, 1)
     test.Equal(out.span == yaml.Span(doc, yaml.Root(doc)), true)
+}
+
+test "typed node kinds and structural links preserve document-local IDs" {
+    let out = yaml.TryParse("a: &root [one, two]\na: *root\n")
+    test.Equal(out.ok, true)
+    let doc = out.document
+    let root = yaml.NodeAt(doc, yaml.Root(doc))
+    test.Equal(root.kind == yaml.NodeKind.Mapping, true)
+    let key = root.first
+    let sequence = key.next
+    let duplicate = sequence.next
+    let alias = duplicate.next
+    test.Equal(key.value, "a")
+    test.Equal(duplicate.value, "a")
+    test.Equal(sequence.kind == yaml.NodeKind.Sequence, true)
+    test.Equal(sequence.first.kind == yaml.NodeKind.Scalar, true)
+    test.Equal(sequence.first.next.value, "two")
+    test.Equal(sequence.first.next.next == null, true)
+    test.Equal(alias.kind == yaml.NodeKind.Alias, true)
+    test.Equal(alias.first == null, true)
+    test.Equal(alias.next == null, true)
+    test.Equal(alias.target, sequence.id)
+    test.Equal(yaml.NodeAt(doc, alias.target).span == sequence.span, true)
+    test.Equal(yaml.NodeAt(doc, -1).kind == yaml.NodeKind.Invalid, true)
+    test.Equal(yaml.Kind(doc, doc.count) == yaml.NodeKind.Invalid, true)
 }
