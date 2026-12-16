@@ -77,7 +77,7 @@ fun inline(ctx, at, end, depth, parentAnchor, flow) {
         n["end"] = stop
         ret inlineValue { id: id, end: stop }
     }
-    if text.Contains("!%@&*{}[],|>	", head) ||
+    if text.Contains("!%@`&*{}[],|>	", head) ||
     ((head == "?" || head == ":" || head == "-") && (a + 1 == end || horizontal(c[a + 1]))) {
         ret badInline(ctx, "unsupported_syntax", a)
     }
@@ -94,7 +94,7 @@ fun inline(ctx, at, end, depth, parentAnchor, flow) {
         if flow && (ch == "{" || ch == "[") {
             ret badInline(ctx, "invalid_flow_scalar", i)
         }
-        if ch == ":" && (i + 1 == end || horizontal(c[i + 1])) {
+        if ch == ":" && (i + 1 == end || horizontal(c[i + 1]) || (flow && text.Contains(",[]{}", c[i + 1]))) {
             ret badInline(ctx, "unexpected_colon", i)
         }
         if ch < " " && ch != "\t" {

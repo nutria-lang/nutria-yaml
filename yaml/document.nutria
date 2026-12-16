@@ -105,6 +105,27 @@ fun makeSpan(ctx, a, b) {
 // Locate the row and map back to the original UTF-8 input; never infer ranges from decoded text.
 fun atPoint(ctx, at) {
     let lines = ctx["lines"]
+    if Len(lines) == 1 {
+        ret point { offset: ctx["bytes"][at], line: 1, column: at - lines[0].start + 1 }
+    }
+    let lo = ctx["hint"]
+    // Freezing consecutive nodes usually stays on the same row or moves down one.
+    // A parent can end many rows after its first child, so allow jumps both ways.
+    if at >= lines[lo].after && lo + 1 < Len(lines) {
+        lo += 1
+    }
+    if at < lines[lo].start || (at >= lines[lo].after && lo + 1 < Len(lines)) {
+        lo = findRow(lines, at)
+    }
+    ctx["hint"] = lo
+    let column = at - lines[lo].start + 1
+    if column < 1 {
+        column = 1
+    }
+    ret point { offset: ctx["bytes"][at], line: lo + 1, column: column }
+}
+
+fun findRow(lines, at) Int {
     let lo = 0
     let hi = Len(lines)
     for hi - lo > 1 {
@@ -116,11 +137,7 @@ fun atPoint(ctx, at) {
             hi = mid
         }
     }
-    let column = at - lines[lo].start + 1
-    if column < 1 {
-        column = 1
-    }
-    ret point { offset: ctx["bytes"][at], line: lo + 1, column: column }
+    ret lo
 }
 
 // Keep the first error. Outer parser frames must not replace a more precise location.
@@ -278,7 +295,7 @@ fun tokenize(source) {
     }
     addRow(lines, chars, start, at, at)
     list.Append(bytes, total)
-    ret {"chars": chars, "bytes": bytes, "lines": lines, "nodes": [], "anchors": {}, "row": 0, "code": issue, "at": issueAt}
+    ret {"chars": chars, "bytes": bytes, "lines": lines, "nodes": [], "anchors": {}, "row": 0, "hint": 0, "code": issue, "at": issueAt}
 }
 
 // Publish a document only after the entire input has been checked. Runtime budget failures still stop the script.

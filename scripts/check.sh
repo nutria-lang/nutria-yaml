@@ -4,8 +4,9 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 nutria_bin="${NUTRIA_BIN:-nutria}"
 
-# The smoke entry point imports the complete YAML package.
+# The smoke entry point imports the complete YAML package and owns its tests.
 "$nutria_bin" --check smoke.nutria
+"$nutria_bin" test smoke.nutria
 
 # This version of fmt writes canonical output to stdout without --write.
 # NUL delimiters preserve spaces and other special characters in paths.
