@@ -1,0 +1,238 @@
+pkg yaml
+
+import collections/list
+import io/text
+
+// Byte offsets are zero-based and half-open. Display positions are one-based Unicode columns.
+rec SourceSpan { startByte: Int, endByte: Int, line: Int, column: Int, endLine: Int, endColumn: Int }
+// Stock Nutria cannot construct a Result. Use a read-only record for parse failures.
+rec ParseOutcome { ok: Bool, document, code: String, span }
+// The public document stores only immutable records, IDs, and scalars. The mutable node arena is discarded after parsing.
+rec Document { root: Int, index, count: Int }
+rec node { kind: String, value: String, span, target: Int, first: Int, next: Int }
+rec branch { left, right }
+// Rows are indexed by code points: end excludes CRLF; after includes it.
+rec row { start: Int, body: Int, end: Int, after: Int }
+rec point { offset: Int, line: Int, column: Int }
+rec inlineValue { id: Int, end: Int }
+
+// Node IDs are valid only within their document. AliasTarget returns -1 for non-alias nodes.
+fun Root(doc) Int { ret doc.root }
+fun Kind(doc, id: Int) String { ret lookup(doc, id).kind }
+fun Text(doc, id: Int) String { ret lookup(doc, id).value }
+fun Span(doc, id: Int) { ret lookup(doc, id).span }
+fun AliasTarget(doc, id: Int) Int { ret lookup(doc, id).target }
+
+// Keys and values alternate in the sibling chain; no lookup can silently drop a duplicate key.
+fun Entries(doc, id: Int) {
+    let result = []
+    let parent = lookup(doc, id)
+    if parent.kind != "mapping" { ret result }
+    let key = parent.first
+    for key >= 0 {
+        let value = lookup(doc, key).next
+        list.Append(result, (key, value))
+        key = lookup(doc, value).next
+    }
+    ret result
+}
+// Return a fresh list so callers can rearrange their view without changing the document.
+fun Items(doc, id: Int) {
+    let result = []
+    let parent = lookup(doc, id)
+    if parent.kind != "sequence" { ret result }
+    let item = parent.first
+    for item >= 0 {
+        list.Append(result, item)
+        item = lookup(doc, item).next
+    }
+    ret result
+}
+
+// The immutable index splits contiguous ID ranges at their midpoint, so access is logarithmic.
+fun lookup(doc, id: Int) {
+    if id < 0 || id >= doc.count {
+        ret node { kind: "", value: "", span: zeroSpan(), target: -1, first: -1, next: -1 }
+    }
+
+    let lo = 0
+    let hi = doc.count
+    let tree = doc.index
+    for hi - lo > 1 {
+        let mid = (lo + hi) / 2
+        if id < mid { tree = tree.left; hi = mid }
+        else { tree = tree.right; lo = mid }
+    }
+    ret tree
+}
+
+fun freeze(ctx, start, end) {
+    if end - start == 1 {
+        let entry = ctx["nodes"][start]
+        ret node { kind: entry["kind"], value: entry["value"], span: makeSpan(ctx, entry["start"], entry["end"]), first: entry["first"], next: entry["next"], target: entry["target"] }
+    }
+    let mid = (start + end) / 2
+    ret branch { left: freeze(ctx, start, mid), right: freeze(ctx, mid, end) }
+}
+
+fun zeroSpan() { ret SourceSpan { startByte: 0, endByte: 0, line: 1, column: 1, endLine: 1, endColumn: 1 } }
+
+fun makeSpan(ctx, a, b) {
+    let start = atPoint(ctx, a)
+    let finish = atPoint(ctx, b)
+    ret SourceSpan { startByte: start.offset, endByte: finish.offset, line: start.line, column: start.column, endLine: finish.line, endColumn: finish.column }
+}
+// Locate the row and map back to the original UTF-8 input; never infer ranges from decoded text.
+fun atPoint(ctx, at) {
+    let lines = ctx["lines"]
+    let lo = 0
+    let hi = Len(lines)
+    for hi - lo > 1 {
+        let mid = (lo + hi) / 2
+        if lines[mid].start <= at { lo = mid }
+        else { hi = mid }
+    }
+    let column = at - lines[lo].start + 1
+    if column < 1 { column = 1 }
+    ret point { offset: ctx["bytes"][at], line: lo + 1, column: column }
+}
+
+// Keep the first error. Outer parser frames must not replace a more precise location.
+fun fail(ctx, code, at) Int {
+    if ctx["code"] == "" {
+        ctx["code"] = code
+        ctx["at"] = at
+    }
+    ret -1
+}
+// Binding on node creation lets aliases point to the latest preceding definition, even before its children are read.
+fun create(ctx, k, at, anchor) Int {
+    let nodes = ctx["nodes"]
+    let id = Len(nodes)
+    if id >= 8192 {
+        ret fail(ctx, "node_limit", at)
+    }
+    list.Append(nodes, {"kind": k, "value": "", "start": at, "end": at, "target": -1, "next": -1, "first": -1})
+    if anchor != "" { ctx["anchors"][anchor] = id }
+    ret id
+}
+fun link(ctx, parent, prev, id) {
+    let nodes = ctx["nodes"]
+    if prev < 0 { nodes[parent]["first"] = id }
+    else { nodes[prev]["next"] = id }
+    nodes[parent]["end"] = nodes[id]["end"]
+}
+
+fun cut(ctx, a, b) String {
+    if a >= b { ret "" }
+    ret text.Join(list.Slice(ctx["chars"], a, b), "")
+}
+
+fun horizontal(ch) Bool { ret ch == " " || ch == "\t" }
+fun skipSpace(chars, a, b) Int {
+    let i = a
+    for i < b && horizontal(chars[i]) { i += 1 }
+    ret i
+}
+fun trimEnd(chars, a, b) Int {
+    let i = b
+    for i > a && horizontal(chars[i - 1]) { i -= 1 }
+    ret i
+}
+fun inlineEnd(chars, a, b) Bool {
+    ret a >= b || chars[a] == "#"
+}
+fun trivia(ctx, r) Bool {
+    ret r.body >= r.end || ctx["chars"][r.body] == "#"
+}
+fun skipTrivia(ctx) {
+    let lines = ctx["lines"]
+    let i = ctx["row"]
+    for i < Len(lines) && trivia(ctx, lines[i]) { i += 1 }
+    ctx["row"] = i
+}
+fun dash(chars, at, end) Bool {
+    ret at < end && chars[at] == "-" && (at + 1 == end || horizontal(chars[at + 1]))
+}
+fun marker(ctx, r, ch) Bool {
+    let c = ctx["chars"]
+    let i = r.body
+    ret i == r.start && i + 3 <= r.end && c[i] == ch && c[i + 1] == ch && c[i + 2] == ch &&
+    (i + 3 == r.end || horizontal(c[i + 3]))
+}
+fun indentation(r) Int { ret r.body - r.start }
+
+fun addRow(rows, chars, start, stop, after) {
+    let finish = stop
+    if finish > start && chars[finish - 1] == "\r" { finish -= 1 }
+    let body = start
+    for body < finish && chars[body] == " " { body += 1 }
+    list.Append(rows, row { start: start, body: body, end: finish, after: after })
+}
+
+// A single scan builds the indexed character buffer and exact input byte offsets.
+fun tokenize(source) {
+    let chars = []
+    let bytes = []
+    let lines = []
+
+    let at = 0
+    let total = 0
+    let start = 0
+    let carriage = false
+    let issue = ""
+    let issueAt = 0
+    for ch := source {
+        if total >= 65536 { ret null }
+        list.Append(chars, ch)
+        list.Append(bytes, total)
+        if ch < "\u0080" { total += 1 }
+        elseif ch < "\u0800" { total += 2 }
+        elseif ch < "\U00010000" { total += 3 }
+        else { total += 4 }
+        if issue == "" {
+            if carriage && ch != "\n" { issue = "unsupported_bare_cr"; issueAt = at - 1 }
+            // Reject replacement characters: stock string iteration cannot distinguish a literal U+FFFD from replaced invalid input.
+            elseif (ch < " " && ch != "\n" && ch != "\r" && ch != "\t") ||
+            (ch >= "\u007f" && ch <= "\u009f") ||
+            ch == "\ufffd" || (ch == "\ufeff" && at > 0) {
+                issue = "unsupported_character"
+                issueAt = at
+            }
+        }
+        carriage = ch == "\r"
+        if at == 0 && ch == "\ufeff" { start = 1 }
+        if ch == "\n" {
+            addRow(lines, chars, start, at, at + 1)
+            start = at + 1
+        }
+        at += 1
+    }
+    if total > 65536 { ret null }
+    if carriage && issue == "" { issue = "unsupported_bare_cr"; issueAt = at - 1 }
+    addRow(lines, chars, start, at, at)
+    list.Append(bytes, total)
+    ret {"chars": chars, "bytes": bytes, "lines": lines, "nodes": [], "anchors": {}, "row": 0, "code": issue, "at": issueAt}
+}
+
+// Publish a document only after the entire input has been checked. Runtime budget failures still stop the script.
+fun TryParse(source: String) {
+    let ctx = tokenize(source)
+    if ctx == null {
+        ret ParseOutcome { ok: false, document: null, code: "byte_limit", span: zeroSpan() }
+    }
+
+    let root = -1
+    if ctx["code"] == "" { root = parseDocument(ctx) }
+    if root < 0 {
+        let at = ctx["at"]
+        ret ParseOutcome { ok: false, document: null, code: ctx["code"], span: makeSpan(ctx, at, at) }
+    }
+
+    let count = Len(ctx["nodes"])
+    ret ParseOutcome { ok: true, document: Document { root: root, index: freeze(ctx, 0, count), count: count }, code: "", span: spanForRoot(ctx, root) }
+}
+fun spanForRoot(ctx, root) {
+    let rootNode = ctx["nodes"][root]
+    ret makeSpan(ctx, rootNode["start"], rootNode["end"])
+}

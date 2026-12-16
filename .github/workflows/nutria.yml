@@ -1,0 +1,39 @@
+name: Nutria CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check-and-format:
+    name: Check and format
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Install verified Nutria v0.34.1
+        shell: bash
+        env:
+          NUTRIA_VERSION: v0.34.1
+          NUTRIA_LINUX_AMD64_SHA256: db8142c5727b7a7403c94eac12d358994df6e58e60200a5994aa0c3d2425fe0c
+        run: |
+          install_dir="$(mktemp -d "$RUNNER_TEMP/nutria-cli.XXXXXX")"
+          asset="nutria-$NUTRIA_VERSION-linux-amd64.tar.gz"
+          curl --fail --silent --show-error --location --max-time 90 \
+            "https://github.com/nutria-lang/nutriac/releases/download/$NUTRIA_VERSION/$asset" \
+            --output "$install_dir/$asset"
+          printf '%s  %s\n' "$NUTRIA_LINUX_AMD64_SHA256" "$install_dir/$asset" | sha256sum --check
+          tar -xOzf "$install_dir/$asset" nutria > "$install_dir/nutria"
+          chmod 0755 "$install_dir/nutria"
+          printf '%s\n' "$install_dir" >> "$GITHUB_PATH"
+
+      - name: Run Nutria checks
+        shell: bash
+        run: bash scripts/check.sh
