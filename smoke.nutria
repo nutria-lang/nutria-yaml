@@ -21,7 +21,10 @@ fun Main() {
             if !parsed.ok {
                 cli.Fail(text.Format("{}:{} {}", parsed.span.line, parsed.span.column, parsed.code))
             }
-            if Len(args) == 2 { Println("ok"); ret }
+            if Len(args) == 2 {
+                Println("ok")
+                ret
+            }
 
             let output = []
             let state = {"active": {}, "visits": 0}
@@ -51,7 +54,9 @@ fun collectUses(doc, id, output, state, aliasSite, depth) {
             if yaml.Text(doc, key) == "uses" {
                 let at = yaml.Span(doc, value)
                 let target = value
-                if yaml.Kind(doc, target) == "alias" { target = yaml.AliasTarget(doc, target) }
+                if yaml.Kind(doc, target) == "alias" {
+                    target = yaml.AliasTarget(doc, target)
+                }
                 if yaml.Kind(doc, target) != "scalar" {
                     cli.Fail("incomplete: uses is not a scalar")
                 }
@@ -75,7 +80,9 @@ fun collectUses(doc, id, output, state, aliasSite, depth) {
 
     if kind == "alias" {
         let use = aliasSite
-        if use < 0 { use = id }
+        if use < 0 {
+            use = id
+        }
         collectUses(doc, yaml.AliasTarget(doc, id), output, state, use, depth + 1)
     }
 
@@ -93,6 +100,7 @@ test "UTF-8 and CRLF offsets address original bytes" {
     test.Equal(s.line, 2)
     test.Equal(s.column, 7)
 }
+
 test "flow, Unicode escapes and literal block raw ranges" {
     let out = yaml.TryParse("meta: { \"é\": 0, uses: \"actions/checkout\\u0040v4\" } # tail\r\n")
     test.Equal(out.ok, true)
@@ -110,6 +118,7 @@ test "flow, Unicode escapes and literal block raw ranges" {
     test.Equal(yaml.Span(b, script).startByte, 5)
     test.Equal(yaml.Span(b, script).endByte, 36)
 }
+
 test "duplicates in order and aliases resolve to their preceding definitions" {
     let out = yaml.TryParse("uses: first\nuses: second\nfirst: &ref one\nold: *ref\nsecond: &ref two\nused: *ref # tail\n")
     test.Equal(out.ok, true)
@@ -131,6 +140,7 @@ test "duplicates in order and aliases resolve to their preceding definitions" {
     list.Pop(entries)
     test.Equal(Len(yaml.Entries(d, yaml.Root(d))), 6)
 }
+
 test "reused jobs retain separate spans and a shared target" {
     let out = yaml.TryParse("jobs:\n  template: &job\n    steps:\n      - uses: actions/checkout@v4\n  first: *job\n  second: *job\n")
     test.Equal(out.ok, true)
@@ -144,6 +154,7 @@ test "reused jobs retain separate spans and a shared target" {
     test.Equal(yaml.Span(d, first).line, 5)
     test.Equal(yaml.Span(d, second).line, 6)
 }
+
 test "reject extra documents and unsupported or malformed content" {
     let more = yaml.TryParse("a: 1\n---\nb: 2\n")
     test.Equal(more.ok, false)
@@ -157,6 +168,7 @@ test "reject extra documents and unsupported or malformed content" {
     test.Equal(yaml.TryParse("a: \"\\uD800\"").code, "invalid_escape")
     test.Equal(yaml.TryParse("a:\n\tb: c").code, "tab_indent")
 }
+
 test "document marker, BOM, escapes, and no scalar coercion" {
     let out = yaml.TryParse("\ufeff---\non: yes\nunicode: \"\\U0001f600\"\n...")
     test.Equal(out.ok, true)
@@ -167,6 +179,7 @@ test "document marker, BOM, escapes, and no scalar coercion" {
     test.Equal(yaml.Text(d, val), "yes")
     test.Equal(yaml.Text(d, emoji), "😀")
 }
+
 test "depth limit is a structured rejection" {
     let deep = "a: " + text.Repeat("[", 36) + "x" + text.Repeat("]", 36)
     test.Equal(yaml.TryParse(deep).code, "depth_limit")
