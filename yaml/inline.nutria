@@ -14,35 +14,56 @@ fun nameEnd(c, a, b) Int {
     let i = a
     for i < b {
         let ch = c[i]
-        if !((ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || (ch >= "0" && ch <= "9") || ch == "-" || ch == "_") { break }
+        if !((ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || (ch >= "0" && ch <= "9") || ch == "-" || ch == "_") {
+            break
+        }
         i += 1
     }
     ret i
 }
 
 fun inline(ctx, at, end, depth, parentAnchor, flow) {
-    if depth > 32 { ret badInline(ctx, "depth_limit", at) }
+    if depth > 32 {
+        ret badInline(ctx, "depth_limit", at)
+    }
     let c = ctx["chars"]
-    if at >= end { ret badInline(ctx, "expected_value", at) }
+    if at >= end {
+        ret badInline(ctx, "expected_value", at)
+    }
     let a = at
+
     let anchor = parentAnchor
     if c[a] == "&" {
-        if anchor != "" { ret badInline(ctx, "unsupported_properties", a) }
+        if anchor != "" {
+            ret badInline(ctx, "unsupported_properties", a)
+        }
         let stop = nameEnd(c, a + 1, end)
-        if stop == a + 1 || stop == end || !horizontal(c[stop]) { ret badInline(ctx, "invalid_anchor", a) }
+        if stop == a + 1 || stop == end || !horizontal(c[stop]) {
+            ret badInline(ctx, "invalid_anchor", a)
+        }
         anchor = cut(ctx, a + 1, stop)
         a = skipSpace(c, stop, end)
-        if a >= end { ret badInline(ctx, "expected_value", a) }
+        if a >= end {
+            ret badInline(ctx, "expected_value", a)
+        }
     }
+
     let head = c[a]
     if head == "[" || head == "{" { ret flowItems(ctx, a, end, depth, anchor) }
     if head == "\"" || head == "'" { ret quoted(ctx, a, end, anchor) }
     if head == "*" {
         let stop = nameEnd(c, a + 1, end)
-        if anchor != "" || stop == a + 1 { ret badInline(ctx, "invalid_alias", a) }
-        if stop < end && !horizontal(c[stop]) && !(flow && (c[stop] == "," || c[stop] == "]" || c[stop] == "}")) { ret badInline(ctx, "invalid_alias", a) }
+        if anchor != "" || stop == a + 1 {
+            ret badInline(ctx, "invalid_alias", a)
+        }
+        if stop < end && !horizontal(c[stop]) && !(flow && (c[stop] == "," || c[stop] == "]" || c[stop] == "}")) {
+            ret badInline(ctx, "invalid_alias", a)
+        }
+
         let target = dict.Get(ctx["anchors"], cut(ctx, a + 1, stop), -1)
-        if target < 0 { ret badInline(ctx, "undefined_alias", a) }
+        if target < 0 {
+            ret badInline(ctx, "undefined_alias", a)
+        }
         let id = create(ctx, "alias", a, "")
         if id < 0 { ret inlineValue { id: -1, end: a } }
         let n = ctx["nodes"][id]
@@ -54,18 +75,28 @@ fun inline(ctx, at, end, depth, parentAnchor, flow) {
     ((head == "?" || head == ":" || head == "-") && (a + 1 == end || horizontal(c[a + 1]))) {
         ret badInline(ctx, "unsupported_syntax", a)
     }
+
     let i = a
     for i < end {
         let ch = c[i]
         if ch == "#" && (i == a || horizontal(c[i - 1])) { break }
         if flow && (ch == "," || ch == "}" || ch == "]") { break }
-        if flow && (ch == "{" || ch == "[") { ret badInline(ctx, "invalid_flow_scalar", i) }
-        if ch == ":" && (i + 1 == end || horizontal(c[i + 1])) { ret badInline(ctx, "unexpected_colon", i) }
-        if ch < " " && ch != "\t" { ret badInline(ctx, "invalid_character", i) }
+        if flow && (ch == "{" || ch == "[") {
+            ret badInline(ctx, "invalid_flow_scalar", i)
+        }
+        if ch == ":" && (i + 1 == end || horizontal(c[i + 1])) {
+            ret badInline(ctx, "unexpected_colon", i)
+        }
+        if ch < " " && ch != "\t" {
+            ret badInline(ctx, "invalid_character", i)
+        }
         i += 1
     }
+
     let stop = trimEnd(c, a, i)
-    if stop == a { ret badInline(ctx, "expected_value", a) }
+    if stop == a {
+        ret badInline(ctx, "expected_value", a)
+    }
     let id = create(ctx, "scalar", a, anchor)
     if id < 0 { ret inlineValue { id: -1, end: a } }
     let n = ctx["nodes"][id]
@@ -83,6 +114,7 @@ fun flowItems(ctx, at, end, depth, anchor) {
     if isMap { closing = "}"; k = "mapping" }
     let id = create(ctx, k, at, anchor)
     if id < 0 { ret inlineValue { id: -1, end: at } }
+
     let prev = -1
     let p = skipSpace(c, at + 1, end)
     for p < end {
@@ -90,14 +122,21 @@ fun flowItems(ctx, at, end, depth, anchor) {
             ctx["nodes"][id]["end"] = p + 1
             ret inlineValue { id: id, end: p + 1 }
         }
+
         if isMap {
             let colon = keyColon(c, p, end, true)
-            if colon <= p { ret badInline(ctx, "unsupported_flow_key", p) }
+            if colon <= p {
+                ret badInline(ctx, "unsupported_flow_key", p)
+            }
             let limit = trimEnd(c, p, colon)
-            if limit - p == 2 && c[p] == "<" && c[p + 1] == "<" { ret badInline(ctx, "unsupported_merge_key", p) }
+            if limit - p == 2 && c[p] == "<" && c[p + 1] == "<" {
+                ret badInline(ctx, "unsupported_merge_key", p)
+            }
             let key = inline(ctx, p, limit, depth + 1, "", true)
             if key.id < 0 { ret key }
-            if key.end != limit || ctx["nodes"][key.id]["kind"] != "scalar" { ret badInline(ctx, "unsupported_flow_key", p) }
+            if key.end != limit || ctx["nodes"][key.id]["kind"] != "scalar" {
+                ret badInline(ctx, "unsupported_flow_key", p)
+            }
             link(ctx, id, prev, key.id)
             prev = key.id
             p = skipSpace(c, colon + 1, end)
@@ -120,9 +159,12 @@ fun flowItems(ctx, at, end, depth, anchor) {
             prev = val.id
             p = skipSpace(c, val.end, end)
         }
+
         if p >= end { break }
         if c[p] == "," { p = skipSpace(c, p + 1, end) }
-        elseif c[p] != closing { ret badInline(ctx, "expected_flow_separator", p) }
+        elseif c[p] != closing {
+            ret badInline(ctx, "expected_flow_separator", p)
+        }
     }
     ret badInline(ctx, "unterminated_flow", end)
 }
@@ -132,6 +174,7 @@ fun quoted(ctx, at, end, anchor) {
     let c = ctx["chars"]
     let q = c[at]
     let i = at + 1
+
     let segment = i
     let parts = []
     for i < end {
@@ -153,17 +196,24 @@ fun quoted(ctx, at, end, anchor) {
             n["end"] = i + 1
             ret inlineValue { id: id, end: i + 1 }
         }
+
         if q == "\"" && ch == "\\" {
-            if i + 1 >= end { ret badInline(ctx, "unsupported_multiline_quote", i) }
+            if i + 1 >= end {
+                ret badInline(ctx, "unsupported_multiline_quote", i)
+            }
             let (value, stop) = escape(ctx, i + 1, end)
-            if stop < 0 { ret badInline(ctx, "invalid_escape", i) }
+            if stop < 0 {
+                ret badInline(ctx, "invalid_escape", i)
+            }
             list.Append(parts, cut(ctx, segment, i))
             list.Append(parts, value)
             i = stop
             segment = i
             continue
         }
-        if ch < " " && ch != "\t" { ret badInline(ctx, "invalid_character", i) }
+        if ch < " " && ch != "\t" {
+            ret badInline(ctx, "invalid_character", i)
+        }
         i += 1
     }
     ret badInline(ctx, "unterminated_quote", at)
@@ -193,6 +243,7 @@ fun escape(ctx, at, end) {
         case "P" { ret ("\u2029", at + 1) }
         else {}
     }
+
     let digits = 0
     if ch == "x" { digits = 2 }
     elseif ch == "u" { digits = 4 }
@@ -200,6 +251,7 @@ fun escape(ctx, at, end) {
     else { ret ("", -1) }
     let stop = at + 1 + digits
     if stop > end { ret ("", -1) }
+
     let code = 0
     for i := (at + 1)..<stop {
         let value = hexNibble(c[i])

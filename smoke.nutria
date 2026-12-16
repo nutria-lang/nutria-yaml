@@ -11,7 +11,10 @@ import enc/json
 // This example buffers findings before printing; a parse or traversal failure never emits a partial success.
 fun Main() {
     let args = cli.Args()
-    if Len(args) < 1 || Len(args) > 2 || (Len(args) == 2 && args[1] != "parse") { cli.Fail("usage: nutria smoke.nutria <path> [parse]") }
+    if Len(args) < 1 || Len(args) > 2 || (Len(args) == 2 && args[1] != "parse") {
+        cli.Fail("usage: nutria smoke.nutria <path> [parse]")
+    }
+
     match text.TryLoad(args[0]) {
         ok(source) {
             let parsed = yaml.TryParse(source)
@@ -19,6 +22,7 @@ fun Main() {
                 cli.Fail(text.Format("{}:{} {}", parsed.span.line, parsed.span.column, parsed.code))
             }
             if Len(args) == 2 { Println("ok"); ret }
+
             let output = []
             let state = {"active": {}, "visits": 0}
             collectUses(parsed.document, yaml.Root(parsed.document), output, state, -1, 0)
@@ -31,9 +35,15 @@ fun Main() {
 // Only guard the active path. A global visited set would miss a shared job reused at a second location.
 fun collectUses(doc, id, output, state, aliasSite, depth) {
     state["visits"] += 1
-    if state["visits"] > 16384 || depth > 64 { cli.Fail("incomplete: walk limit") }
-    if dict.Get(state["active"], id, false) { cli.Fail("incomplete: alias cycle") }
+    if state["visits"] > 16384 || depth > 64 {
+        cli.Fail("incomplete: walk limit")
+    }
+    if dict.Get(state["active"], id, false) {
+        cli.Fail("incomplete: alias cycle")
+    }
+
     state["active"][id] = true
+
     let kind = yaml.Kind(doc, id)
     if kind == "mapping" {
         for pair := yaml.Entries(doc, id) {
@@ -42,7 +52,9 @@ fun collectUses(doc, id, output, state, aliasSite, depth) {
                 let at = yaml.Span(doc, value)
                 let target = value
                 if yaml.Kind(doc, target) == "alias" { target = yaml.AliasTarget(doc, target) }
-                if yaml.Kind(doc, target) != "scalar" { cli.Fail("incomplete: uses is not a scalar") }
+                if yaml.Kind(doc, target) != "scalar" {
+                    cli.Fail("incomplete: uses is not a scalar")
+                }
                 let item = {"text": yaml.Text(doc, target), "start": at.startByte, "end": at.endByte, "line": at.line, "column": at.column}
                 // Keep the original value span and report where the surrounding job or steps were reused.
                 if aliasSite >= 0 {
@@ -56,14 +68,17 @@ fun collectUses(doc, id, output, state, aliasSite, depth) {
             }
         }
     }
+
     if kind == "sequence" {
         for child := yaml.Items(doc, id) { collectUses(doc, child, output, state, aliasSite, depth + 1) }
     }
+
     if kind == "alias" {
         let use = aliasSite
         if use < 0 { use = id }
         collectUses(doc, yaml.AliasTarget(doc, id), output, state, use, depth + 1)
     }
+
     state["active"][id] = false
 }
 

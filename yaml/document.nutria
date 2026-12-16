@@ -51,7 +51,10 @@ fun Items(doc, id: Int) {
 
 // The immutable index splits contiguous ID ranges at their midpoint, so access is logarithmic.
 fun lookup(doc, id: Int) {
-    if id < 0 || id >= doc.count { ret node { kind: "", value: "", span: zeroSpan(), target: -1, first: -1, next: -1 } }
+    if id < 0 || id >= doc.count {
+        ret node { kind: "", value: "", span: zeroSpan(), target: -1, first: -1, next: -1 }
+    }
+
     let lo = 0
     let hi = doc.count
     let tree = doc.index
@@ -106,7 +109,9 @@ fun fail(ctx, code, at) Int {
 fun create(ctx, k, at, anchor) Int {
     let nodes = ctx["nodes"]
     let id = Len(nodes)
-    if id >= 8192 { ret fail(ctx, "node_limit", at) }
+    if id >= 8192 {
+        ret fail(ctx, "node_limit", at)
+    }
     list.Append(nodes, {"kind": k, "value": "", "start": at, "end": at, "target": -1, "next": -1, "first": -1})
     if anchor != "" { ctx["anchors"][anchor] = id }
     ret id
@@ -170,6 +175,7 @@ fun tokenize(source) {
     let chars = []
     let bytes = []
     let lines = []
+
     let at = 0
     let total = 0
     let start = 0
@@ -212,13 +218,17 @@ fun tokenize(source) {
 // Publish a document only after the entire input has been checked. Runtime budget failures still stop the script.
 fun TryParse(source: String) {
     let ctx = tokenize(source)
-    if ctx == null { ret ParseOutcome { ok: false, document: null, code: "byte_limit", span: zeroSpan() } }
+    if ctx == null {
+        ret ParseOutcome { ok: false, document: null, code: "byte_limit", span: zeroSpan() }
+    }
+
     let root = -1
     if ctx["code"] == "" { root = parseDocument(ctx) }
     if root < 0 {
         let at = ctx["at"]
         ret ParseOutcome { ok: false, document: null, code: ctx["code"], span: makeSpan(ctx, at, at) }
     }
+
     let count = Len(ctx["nodes"])
     ret ParseOutcome { ok: true, document: Document { root: root, index: freeze(ctx, 0, count), count: count }, code: "", span: spanForRoot(ctx, root) }
 }
