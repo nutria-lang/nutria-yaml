@@ -31,7 +31,9 @@ fun parseDocument(ctx) Int {
     }
 
     let root = block(ctx, 1, "")
-    if root < 0 { ret -1 }
+    if root < 0 {
+        ret -1
+    }
 
     skipTrivia(ctx)
     if ctx["row"] < Len(lines) && marker(ctx, lines[ctx["row"]], ".") {
@@ -61,33 +63,52 @@ fun block(ctx, depth, anchor) Int {
     if c[r.body] == "\t" {
         ret fail(ctx, "tab_indent", r.body)
     }
-    if dash(c, r.body, r.end) { ret sequence(ctx, depth, anchor) }
-    if keyColon(c, r.body, r.end, false) >= 0 { ret mapping(ctx, r.body, depth, anchor) }
+    if dash(c, r.body, r.end) {
+        ret sequence(ctx, depth, anchor)
+    }
+    if keyColon(c, r.body, r.end, false) >= 0 {
+        ret mapping(ctx, r.body, depth, anchor)
+    }
     ctx["row"] += 1
     ret rest(ctx, r, r.body, indentation(r), depth, anchor, false)
 }
 
 // A plain colon only separates a key in the supported contexts; colons in URLs and quoted text remain data.
 fun keyColon(c, start, end, flow) Int {
-    if start >= end { ret -1 }
+    if start >= end {
+        ret -1
+    }
     let first = c[start]
     if first == "[" || first == "{" || first == "|" || first == ">" || first == "&" || first == "*" || first == "!" {
         ret -1
     }
     let q = ""
     let i = start
-    if first == "\"" || first == "'" { q = first; i += 1 }
+    if first == "\"" || first == "'" {
+        q = first
+        i += 1
+    }
     for i < end {
         let ch = c[i]
         if q != "" {
-            if q == "\"" && ch == "\\" { i += 2; continue }
+            if q == "\"" && ch == "\\" {
+                i += 2
+                continue
+            }
             if ch == q {
-                if q == "'" && i + 1 < end && c[i + 1] == "'" { i += 2; continue }
+                if q == "'" && i + 1 < end && c[i + 1] == "'" {
+                    i += 2
+                    continue
+                }
                 q = ""
             }
         } else {
-            if ch == "#" && (i == start || horizontal(c[i - 1])) { ret -1 }
-            if flow && (ch == "," || ch == "}" || ch == "]") { ret -1 }
+            if ch == "#" && (i == start || horizontal(c[i - 1])) {
+                ret -1
+            }
+            if flow && (ch == "," || ch == "}" || ch == "]") {
+                ret -1
+            }
             if ch == ":" {
                 if i + 1 == end || horizontal(c[i + 1]) || (flow && (first == "\"" || first == "'" || c[i + 1] == "[" || c[i + 1] == "{" || c[i + 1] == "}" || c[i + 1] == ",")) {
                     ret i
@@ -109,13 +130,17 @@ fun mapping(ctx, first, depth, anchor) Int {
         ret fail(ctx, "depth_limit", first)
     }
     let id = create(ctx, "mapping", first, anchor)
-    if id < 0 { ret -1 }
+    if id < 0 {
+        ret -1
+    }
     let prev = -1
     let at = first
     for ctx["row"] < Len(ls) {
         let r = ls[ctx["row"]]
         let sep = keyColon(c, at, r.end, false)
-        if sep < 0 { break }
+        if sep < 0 {
+            break
+        }
         if sep == at || dash(c, at, r.end) {
             ret fail(ctx, "unsupported_mapping_key", at)
         }
@@ -125,22 +150,30 @@ fun mapping(ctx, first, depth, anchor) Int {
             ret fail(ctx, "unsupported_merge_key", at)
         }
         let parsed = inline(ctx, at, kEnd, depth, "", false)
-        if parsed.id < 0 { ret -1 }
+        if parsed.id < 0 {
+            ret -1
+        }
         if parsed.end != kEnd || ctx["nodes"][parsed.id]["kind"] != "scalar" {
             ret fail(ctx, "unsupported_mapping_key", at)
         }
 
         ctx["row"] += 1
         let value = rest(ctx, r, sep + 1, indent, depth + 1, "", true)
-        if value < 0 { ret -1 }
+        if value < 0 {
+            ret -1
+        }
 
         link(ctx, id, prev, parsed.id)
         link(ctx, id, parsed.id, value)
         prev = value
         skipTrivia(ctx)
-        if ctx["row"] >= Len(ls) { break }
+        if ctx["row"] >= Len(ls) {
+            break
+        }
         let nxt = ls[ctx["row"]]
-        if indentation(nxt) != indent || marker(ctx, nxt, "-") || marker(ctx, nxt, ".") { break }
+        if indentation(nxt) != indent || marker(ctx, nxt, "-") || marker(ctx, nxt, ".") {
+            break
+        }
         at = nxt.body
     }
     ret id
@@ -152,11 +185,15 @@ fun sequence(ctx, depth, anchor) Int {
     let first = ls[ctx["row"]]
     let indent = indentation(first)
     let id = create(ctx, "sequence", first.body, anchor)
-    if id < 0 { ret -1 }
+    if id < 0 {
+        ret -1
+    }
     let prev = -1
     for ctx["row"] < Len(ls) {
         let r = ls[ctx["row"]]
-        if indentation(r) != indent || !dash(c, r.body, r.end) { break }
+        if indentation(r) != indent || !dash(c, r.body, r.end) {
+            break
+        }
         let start = skipSpace(c, r.body + 1, r.end)
         let child = -1
         if keyColon(c, start, r.end, false) >= 0 {
@@ -165,7 +202,9 @@ fun sequence(ctx, depth, anchor) Int {
             ctx["row"] += 1
             child = rest(ctx, r, r.body + 1, indent, depth + 1, "", false)
         }
-        if child < 0 { ret -1 }
+        if child < 0 {
+            ret -1
+        }
         link(ctx, id, prev, child)
         prev = child
         skipTrivia(ctx)
@@ -210,13 +249,17 @@ fun rest(ctx, r, from, base, depth, inherited, indentless) Int {
         }
         ret create(ctx, "scalar", from, anchor)
     }
-    if c[at] == "|" { ret literalBlock(ctx, r, at, base, anchor) }
+    if c[at] == "|" {
+        ret literalBlock(ctx, r, at, base, anchor)
+    }
     if c[at] == ">" {
         ret fail(ctx, "unsupported_folded_scalar", at)
     }
 
     let one = inline(ctx, at, r.end, depth, anchor, false)
-    if one.id < 0 { ret -1 }
+    if one.id < 0 {
+        ret -1
+    }
     let tail = skipSpace(c, one.end, r.end)
     if !inlineEnd(c, tail, r.end) {
         ret fail(ctx, "unexpected_inline_content", tail)
@@ -242,7 +285,9 @@ fun literalBlock(ctx, header, at, base, anchor) Int {
         ret fail(ctx, "unsupported_block_header", p)
     }
     let id = create(ctx, "scalar", at, anchor)
-    if id < 0 { ret -1 }
+    if id < 0 {
+        ret -1
+    }
 
     let indent = -1
     let i = ctx["row"]
@@ -252,15 +297,23 @@ fun literalBlock(ctx, header, at, base, anchor) Int {
     let anyText = false
     for i < Len(lines) {
         let r = lines[i]
-        if r.start == r.after { break }
+        if r.start == r.after {
+            break
+        }
         if r.body == r.end && r.end > r.start {
             ret fail(ctx, "unsupported_block_blank_indent", r.start)
         }
         if r.body < r.end {
             let space = indentation(r)
-            if space <= base { break }
-            if indent < 0 { indent = space }
-            if space < indent { break }
+            if space <= base {
+                break
+            }
+            if indent < 0 {
+                indent = space
+            }
+            if space < indent {
+                break
+            }
             if pending > 0 {
                 list.Append(pieces, text.Repeat("\n", pending))
                 pending = 0
@@ -268,15 +321,21 @@ fun literalBlock(ctx, header, at, base, anchor) Int {
             list.Append(pieces, cut(ctx, r.start + indent, r.end))
             anyText = true
         }
-        if r.after > r.end && c[r.after - 1] == "\n" { pending += 1 }
+        if r.after > r.end && c[r.after - 1] == "\n" {
+            pending += 1
+        }
         rawEnd = r.after
         i += 1
     }
 
     // Only the trailing newline run is affected by the chomping marker.
     if pending > 0 {
-        if mode == "+" { list.Append(pieces, text.Repeat("\n", pending)) }
-        elseif mode != "-" && anyText { list.Append(pieces, "\n") }
+        if mode == "+" {
+            list.Append(pieces, text.Repeat("\n", pending))
+        }
+        elseif mode != "-" && anyText {
+            list.Append(pieces, "\n")
+        }
     }
     ctx["row"] = i
     let item = ctx["nodes"][id]

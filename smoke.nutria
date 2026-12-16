@@ -21,7 +21,10 @@ fun Main() {
             if !parsed.ok {
                 cli.Fail(text.Format("{}:{} {}", parsed.span.line, parsed.span.column, parsed.code))
             }
-            if Len(args) == 2 { Println("ok"); ret }
+            if Len(args) == 2 {
+                Println("ok")
+                ret
+            }
 
             let output = []
             let state = {"active": {}, "visits": 0}
@@ -51,7 +54,9 @@ fun collectUses(doc, id, output, state, aliasSite, depth) {
             if yaml.Text(doc, key) == "uses" {
                 let at = yaml.Span(doc, value)
                 let target = value
-                if yaml.Kind(doc, target) == "alias" { target = yaml.AliasTarget(doc, target) }
+                if yaml.Kind(doc, target) == "alias" {
+                    target = yaml.AliasTarget(doc, target)
+                }
                 if yaml.Kind(doc, target) != "scalar" {
                     cli.Fail("incomplete: uses is not a scalar")
                 }
@@ -75,7 +80,9 @@ fun collectUses(doc, id, output, state, aliasSite, depth) {
 
     if kind == "alias" {
         let use = aliasSite
-        if use < 0 { use = id }
+        if use < 0 {
+            use = id
+        }
         collectUses(doc, yaml.AliasTarget(doc, id), output, state, use, depth + 1)
     }
 

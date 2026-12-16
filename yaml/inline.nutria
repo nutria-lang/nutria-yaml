@@ -49,8 +49,12 @@ fun inline(ctx, at, end, depth, parentAnchor, flow) {
     }
 
     let head = c[a]
-    if head == "[" || head == "{" { ret flowItems(ctx, a, end, depth, anchor) }
-    if head == "\"" || head == "'" { ret quoted(ctx, a, end, anchor) }
+    if head == "[" || head == "{" {
+        ret flowItems(ctx, a, end, depth, anchor)
+    }
+    if head == "\"" || head == "'" {
+        ret quoted(ctx, a, end, anchor)
+    }
     if head == "*" {
         let stop = nameEnd(c, a + 1, end)
         if anchor != "" || stop == a + 1 {
@@ -65,7 +69,9 @@ fun inline(ctx, at, end, depth, parentAnchor, flow) {
             ret badInline(ctx, "undefined_alias", a)
         }
         let id = create(ctx, "alias", a, "")
-        if id < 0 { ret inlineValue { id: -1, end: a } }
+        if id < 0 {
+            ret inlineValue { id: -1, end: a }
+        }
         let n = ctx["nodes"][id]
         n["target"] = target
         n["end"] = stop
@@ -79,8 +85,12 @@ fun inline(ctx, at, end, depth, parentAnchor, flow) {
     let i = a
     for i < end {
         let ch = c[i]
-        if ch == "#" && (i == a || horizontal(c[i - 1])) { break }
-        if flow && (ch == "," || ch == "}" || ch == "]") { break }
+        if ch == "#" && (i == a || horizontal(c[i - 1])) {
+            break
+        }
+        if flow && (ch == "," || ch == "}" || ch == "]") {
+            break
+        }
         if flow && (ch == "{" || ch == "[") {
             ret badInline(ctx, "invalid_flow_scalar", i)
         }
@@ -98,7 +108,9 @@ fun inline(ctx, at, end, depth, parentAnchor, flow) {
         ret badInline(ctx, "expected_value", a)
     }
     let id = create(ctx, "scalar", a, anchor)
-    if id < 0 { ret inlineValue { id: -1, end: a } }
+    if id < 0 {
+        ret inlineValue { id: -1, end: a }
+    }
     let n = ctx["nodes"][id]
     n["value"] = cut(ctx, a, stop)
     n["end"] = stop
@@ -111,9 +123,14 @@ fun flowItems(ctx, at, end, depth, anchor) {
     let isMap = c[at] == "{"
     let closing = "]"
     let k = "sequence"
-    if isMap { closing = "}"; k = "mapping" }
+    if isMap {
+        closing = "}"
+        k = "mapping"
+    }
     let id = create(ctx, k, at, anchor)
-    if id < 0 { ret inlineValue { id: -1, end: at } }
+    if id < 0 {
+        ret inlineValue { id: -1, end: at }
+    }
 
     let prev = -1
     let p = skipSpace(c, at + 1, end)
@@ -133,7 +150,9 @@ fun flowItems(ctx, at, end, depth, anchor) {
                 ret badInline(ctx, "unsupported_merge_key", p)
             }
             let key = inline(ctx, p, limit, depth + 1, "", true)
-            if key.id < 0 { ret key }
+            if key.id < 0 {
+                ret key
+            }
             if key.end != limit || ctx["nodes"][key.id]["kind"] != "scalar" {
                 ret badInline(ctx, "unsupported_flow_key", p)
             }
@@ -142,26 +161,36 @@ fun flowItems(ctx, at, end, depth, anchor) {
             p = skipSpace(c, colon + 1, end)
             if p < end && (c[p] == closing || c[p] == ",") {
                 let empty = create(ctx, "scalar", colon + 1, "")
-                if empty < 0 { ret inlineValue { id: -1, end: p } }
+                if empty < 0 {
+                    ret inlineValue { id: -1, end: p }
+                }
                 link(ctx, id, prev, empty)
                 prev = empty
             } else {
                 let val = inline(ctx, p, end, depth + 1, "", true)
-                if val.id < 0 { ret val }
+                if val.id < 0 {
+                    ret val
+                }
                 link(ctx, id, prev, val.id)
                 prev = val.id
                 p = skipSpace(c, val.end, end)
             }
         } else {
             let val = inline(ctx, p, end, depth + 1, "", true)
-            if val.id < 0 { ret val }
+            if val.id < 0 {
+                ret val
+            }
             link(ctx, id, prev, val.id)
             prev = val.id
             p = skipSpace(c, val.end, end)
         }
 
-        if p >= end { break }
-        if c[p] == "," { p = skipSpace(c, p + 1, end) }
+        if p >= end {
+            break
+        }
+        if c[p] == "," {
+            p = skipSpace(c, p + 1, end)
+        }
         elseif c[p] != closing {
             ret badInline(ctx, "expected_flow_separator", p)
         }
@@ -188,11 +217,18 @@ fun quoted(ctx, at, end, anchor) {
                 continue
             }
             let id = create(ctx, "scalar", at, anchor)
-            if id < 0 { ret inlineValue { id: -1, end: at } }
+            if id < 0 {
+                ret inlineValue { id: -1, end: at }
+            }
             let n = ctx["nodes"][id]
             let last = cut(ctx, segment, i)
-            if Len(parts) == 0 { n["value"] = last }
-            else { list.Append(parts, last); n["value"] = text.Join(parts, "") }
+            if Len(parts) == 0 {
+                n["value"] = last
+            }
+            else {
+                list.Append(parts, last)
+                n["value"] = text.Join(parts, "")
+            }
             n["end"] = i + 1
             ret inlineValue { id: id, end: i + 1 }
         }
@@ -245,23 +281,39 @@ fun escape(ctx, at, end) {
     }
 
     let digits = 0
-    if ch == "x" { digits = 2 }
-    elseif ch == "u" { digits = 4 }
-    elseif ch == "U" { digits = 8 }
-    else { ret ("", -1) }
+    if ch == "x" {
+        digits = 2
+    }
+    elseif ch == "u" {
+        digits = 4
+    }
+    elseif ch == "U" {
+        digits = 8
+    }
+    else {
+        ret ("", -1)
+    }
     let stop = at + 1 + digits
-    if stop > end { ret ("", -1) }
+    if stop > end {
+        ret ("", -1)
+    }
 
     let code = 0
     for i := (at + 1)..<stop {
         let value = hexNibble(c[i])
-        if value < 0 { ret ("", -1) }
+        if value < 0 {
+            ret ("", -1)
+        }
         code = code * 16 + value
     }
     // Only valid Unicode scalar values reach the JSON decoder. Non-BMP values are passed as a JSON surrogate pair.
-    if code > 1114111 || (code >= 55296 && code <= 57343) { ret ("", -1) }
+    if code > 1114111 || (code >= 55296 && code <= 57343) {
+        ret ("", -1)
+    }
     let raw = ""
-    if code <= 65535 { raw = hexEscape(code) }
+    if code <= 65535 {
+        raw = hexEscape(code)
+    }
     else {
         let adjusted = code - 65536
         raw = hexEscape(55296 + adjusted / 1024) + hexEscape(56320 + adjusted % 1024)
@@ -270,8 +322,16 @@ fun escape(ctx, at, end) {
 }
 
 fun hexNibble(ch) Int {
-    for i, digit := "0123456789abcdef" { if ch == digit { ret i } }
-    for i, digit := "ABCDEF" { if ch == digit { ret i + 10 } }
+    for i, digit := "0123456789abcdef" {
+        if ch == digit {
+            ret i
+        }
+    }
+    for i, digit := "ABCDEF" {
+        if ch == digit {
+            ret i + 10
+        }
+    }
     ret -1
 }
 

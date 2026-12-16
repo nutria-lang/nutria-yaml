@@ -27,7 +27,9 @@ fun AliasTarget(doc, id: Int) Int { ret lookup(doc, id).target }
 fun Entries(doc, id: Int) {
     let result = []
     let parent = lookup(doc, id)
-    if parent.kind != "mapping" { ret result }
+    if parent.kind != "mapping" {
+        ret result
+    }
     let key = parent.first
     for key >= 0 {
         let value = lookup(doc, key).next
@@ -40,7 +42,9 @@ fun Entries(doc, id: Int) {
 fun Items(doc, id: Int) {
     let result = []
     let parent = lookup(doc, id)
-    if parent.kind != "sequence" { ret result }
+    if parent.kind != "sequence" {
+        ret result
+    }
     let item = parent.first
     for item >= 0 {
         list.Append(result, item)
@@ -60,8 +64,14 @@ fun lookup(doc, id: Int) {
     let tree = doc.index
     for hi - lo > 1 {
         let mid = (lo + hi) / 2
-        if id < mid { tree = tree.left; hi = mid }
-        else { tree = tree.right; lo = mid }
+        if id < mid {
+            tree = tree.left
+            hi = mid
+        }
+        else {
+            tree = tree.right
+            lo = mid
+        }
     }
     ret tree
 }
@@ -89,11 +99,17 @@ fun atPoint(ctx, at) {
     let hi = Len(lines)
     for hi - lo > 1 {
         let mid = (lo + hi) / 2
-        if lines[mid].start <= at { lo = mid }
-        else { hi = mid }
+        if lines[mid].start <= at {
+            lo = mid
+        }
+        else {
+            hi = mid
+        }
     }
     let column = at - lines[lo].start + 1
-    if column < 1 { column = 1 }
+    if column < 1 {
+        column = 1
+    }
     ret point { offset: ctx["bytes"][at], line: lo + 1, column: column }
 }
 
@@ -113,18 +129,26 @@ fun create(ctx, k, at, anchor) Int {
         ret fail(ctx, "node_limit", at)
     }
     list.Append(nodes, {"kind": k, "value": "", "start": at, "end": at, "target": -1, "next": -1, "first": -1})
-    if anchor != "" { ctx["anchors"][anchor] = id }
+    if anchor != "" {
+        ctx["anchors"][anchor] = id
+    }
     ret id
 }
 fun link(ctx, parent, prev, id) {
     let nodes = ctx["nodes"]
-    if prev < 0 { nodes[parent]["first"] = id }
-    else { nodes[prev]["next"] = id }
+    if prev < 0 {
+        nodes[parent]["first"] = id
+    }
+    else {
+        nodes[prev]["next"] = id
+    }
     nodes[parent]["end"] = nodes[id]["end"]
 }
 
 fun cut(ctx, a, b) String {
-    if a >= b { ret "" }
+    if a >= b {
+        ret ""
+    }
     ret text.Join(list.Slice(ctx["chars"], a, b), "")
 }
 
@@ -164,7 +188,9 @@ fun indentation(r) Int { ret r.body - r.start }
 
 fun addRow(rows, chars, start, stop, after) {
     let finish = stop
-    if finish > start && chars[finish - 1] == "\r" { finish -= 1 }
+    if finish > start && chars[finish - 1] == "\r" {
+        finish -= 1
+    }
     let body = start
     for body < finish && chars[body] == " " { body += 1 }
     list.Append(rows, row { start: start, body: body, end: finish, after: after })
@@ -183,15 +209,28 @@ fun tokenize(source) {
     let issue = ""
     let issueAt = 0
     for ch := source {
-        if total >= 65536 { ret null }
+        if total >= 65536 {
+            ret null
+        }
         list.Append(chars, ch)
         list.Append(bytes, total)
-        if ch < "\u0080" { total += 1 }
-        elseif ch < "\u0800" { total += 2 }
-        elseif ch < "\U00010000" { total += 3 }
-        else { total += 4 }
+        if ch < "\u0080" {
+            total += 1
+        }
+        elseif ch < "\u0800" {
+            total += 2
+        }
+        elseif ch < "\U00010000" {
+            total += 3
+        }
+        else {
+            total += 4
+        }
         if issue == "" {
-            if carriage && ch != "\n" { issue = "unsupported_bare_cr"; issueAt = at - 1 }
+            if carriage && ch != "\n" {
+                issue = "unsupported_bare_cr"
+                issueAt = at - 1
+            }
             // Reject replacement characters: stock string iteration cannot distinguish a literal U+FFFD from replaced invalid input.
             elseif (ch < " " && ch != "\n" && ch != "\r" && ch != "\t") ||
             (ch >= "\u007f" && ch <= "\u009f") ||
@@ -201,15 +240,22 @@ fun tokenize(source) {
             }
         }
         carriage = ch == "\r"
-        if at == 0 && ch == "\ufeff" { start = 1 }
+        if at == 0 && ch == "\ufeff" {
+            start = 1
+        }
         if ch == "\n" {
             addRow(lines, chars, start, at, at + 1)
             start = at + 1
         }
         at += 1
     }
-    if total > 65536 { ret null }
-    if carriage && issue == "" { issue = "unsupported_bare_cr"; issueAt = at - 1 }
+    if total > 65536 {
+        ret null
+    }
+    if carriage && issue == "" {
+        issue = "unsupported_bare_cr"
+        issueAt = at - 1
+    }
     addRow(lines, chars, start, at, at)
     list.Append(bytes, total)
     ret {"chars": chars, "bytes": bytes, "lines": lines, "nodes": [], "anchors": {}, "row": 0, "code": issue, "at": issueAt}
@@ -223,7 +269,9 @@ fun TryParse(source: String) {
     }
 
     let root = -1
-    if ctx["code"] == "" { root = parseDocument(ctx) }
+    if ctx["code"] == "" {
+        root = parseDocument(ctx)
+    }
     if root < 0 {
         let at = ctx["at"]
         ret ParseOutcome { ok: false, document: null, code: ctx["code"], span: makeSpan(ctx, at, at) }
