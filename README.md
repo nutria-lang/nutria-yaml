@@ -42,8 +42,8 @@ fun inspect(source: String) {
 
 ## Scope and limits
 
-The prototype accepts one document, block mappings and sequences, single-line flow collections and quoted scalars, literal block scalars, comments, and document-local anchors and aliases. It intentionally rejects directives, custom tags, plain merge keys, complex keys, folded block scalars, explicit block-scalar indentation indicators, and bare CR line endings. It does not evaluate GitHub Actions expressions, load includes, write source, or perform I/O. Validate the supported subset against the consuming application before using it to gate CI.
+The prototype accepts one document, block mappings and sequences, single-line flow collections and quoted scalars, literal block scalars, comments, and document-local anchors and aliases. It intentionally rejects directives, custom tags, plain merge keys, complex keys, compact mapping pairs inside flow sequences, folded block scalars, explicit block-scalar indentation indicators, and bare CR line endings. It does not evaluate GitHub Actions expressions, load includes, write source, or perform I/O. Validate the supported subset against the consuming application before using it to gate CI.
 
-The parser enforces 64 KiB input, 8,192 nodes, and 32 levels of nesting. Nutria's own execution budget still applies and can stop a run before those limits. The default budget handled all four tested Scharf workflows. A generated 1,000-step job needed about 6.59 million billed steps to parse or 9.53 million to parse and list references, so larger runs are not ready for default settings.
+The parser enforces 64 KiB input, 8,192 nodes, and 32 levels of nesting. Nutria's own execution budget still applies and can stop a run before those limits. The default budget handled all four tested Scharf workflows. A generated 1,000-step job needed about 5.28 million billed steps to parse or 8.22 million to parse and list references, so larger runs are not ready for default settings.
 
 The package is Apache-2.0. See [LICENSE](LICENSE).

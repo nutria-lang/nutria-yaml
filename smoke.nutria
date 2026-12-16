@@ -213,3 +213,33 @@ test "small source-backed documents expose no mutable nodes" {
     test.Equal(yaml.Text(d, removed), "2")
     test.Equal(Len(yaml.Items(d, seq)), 2)
 }
+
+test "reject unsupported compact flow mappings without swallowing the key" {
+    test.Equal(yaml.TryParse("steps: [uses:]").code, "unexpected_colon")
+    test.Equal(yaml.TryParse("steps: [uses:, other]").code, "unexpected_colon")
+    test.Equal(yaml.TryParse("a: [https://example.org/a#b, 'uses:']").ok, true)
+    test.Equal(yaml.TryParse("steps: [{uses:}]").ok, true)
+}
+
+test "comments need separation and backticks are reserved" {
+    test.Equal(yaml.TryParse("uses: 'example'#tail").code, "unexpected_inline_content")
+    test.Equal(yaml.TryParse("steps: [x]#tail").code, "unexpected_inline_content")
+    test.Equal(yaml.TryParse("uses: `oops").code, "unsupported_syntax")
+    test.Equal(yaml.TryParse("uses: 'example' # tail").ok, true)
+    test.Equal(yaml.TryParse("uses: a@v1#suffix").ok, true)
+}
+
+test "row hints handle backward jumps, comments, CRLF and literal EOF" {
+    let out = yaml.TryParse("\ufeffa:\r\n  b: café\r\n  # comment\r\n  c: |\r\n    line\r\n")
+    test.Equal(out.ok, true)
+    let doc = out.document
+    let (_, m) = yaml.Entries(doc, yaml.Root(doc))[0]
+    let (_, b) = yaml.Entries(doc, m)[0]
+    let (_, c) = yaml.Entries(doc, m)[1]
+    test.Equal(yaml.Span(doc, b).line, 2)
+    test.Equal(yaml.Span(doc, b).endColumn, 10)
+    test.Equal(yaml.Span(doc, c).line, 4)
+    test.Equal(yaml.Span(doc, c).endLine, 6)
+    test.Equal(yaml.Span(doc, c).endColumn, 1)
+    test.Equal(out.span == yaml.Span(doc, yaml.Root(doc)), true)
+}

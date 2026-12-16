@@ -66,8 +66,9 @@ fun block(ctx, depth, anchor) Int {
     if dash(c, r.body, r.end) {
         ret sequence(ctx, depth, anchor)
     }
-    if keyColon(c, r.body, r.end, false) >= 0 {
-        ret mapping(ctx, r.body, depth, anchor)
+    let colon = keyColon(c, r.body, r.end, false)
+    if colon >= 0 {
+        ret mapping(ctx, r.body, depth, anchor, colon)
     }
     ctx["row"] += 1
     ret rest(ctx, r, r.body, indentation(r), depth, anchor, false)
@@ -121,7 +122,7 @@ fun keyColon(c, start, end, flow) Int {
 }
 
 // first may fall after a sequence dash. Its column controls how following entries align.
-fun mapping(ctx, first, depth, anchor) Int {
+fun mapping(ctx, first, depth, anchor, sep) Int {
     let ls = ctx["lines"]
     let c = ctx["chars"]
     let r0 = ls[ctx["row"]]
@@ -137,7 +138,6 @@ fun mapping(ctx, first, depth, anchor) Int {
     let at = first
     for ctx["row"] < Len(ls) {
         let r = ls[ctx["row"]]
-        let sep = keyColon(c, at, r.end, false)
         if sep < 0 {
             break
         }
@@ -175,6 +175,7 @@ fun mapping(ctx, first, depth, anchor) Int {
             break
         }
         at = nxt.body
+        sep = keyColon(c, at, nxt.end, false)
     }
     ret id
 }
@@ -196,8 +197,9 @@ fun sequence(ctx, depth, anchor) Int {
         }
         let start = skipSpace(c, r.body + 1, r.end)
         let child = -1
-        if keyColon(c, start, r.end, false) >= 0 {
-            child = mapping(ctx, start, depth + 1, "")
+        let colon = keyColon(c, start, r.end, false)
+        if colon >= 0 {
+            child = mapping(ctx, start, depth + 1, "", colon)
         } else {
             ctx["row"] += 1
             child = rest(ctx, r, r.body + 1, indent, depth + 1, "", false)
@@ -261,7 +263,7 @@ fun rest(ctx, r, from, base, depth, inherited, indentless) Int {
         ret -1
     }
     let tail = skipSpace(c, one.end, r.end)
-    if !inlineEnd(c, tail, r.end) {
+    if tail < r.end && (tail == one.end || c[tail] != "#") {
         ret fail(ctx, "unexpected_inline_content", tail)
     }
     ret one.id
