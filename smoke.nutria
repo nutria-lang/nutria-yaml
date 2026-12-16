@@ -28,7 +28,7 @@ fun Main() {
 
             let output = []
             let state = {"active": {}, "visits": 0}
-            collectUses(parsed.document, yaml.NodeAt(parsed.document, yaml.Root(parsed.document)), output, state, -1, 0)
+            collectUses(parsed.document, yaml.NodeAt(parsed.document, yaml.Root(parsed.document)), output, state, null, 0)
             Println(json.Dumps(output))
         }
         err(code, _) { cli.Fail(code) }
@@ -36,7 +36,7 @@ fun Main() {
 }
 
 // Only guard the active path. A global visited set would miss a shared job reused at a second location.
-fun collectUses(doc, node, output, state, aliasSite, depth) {
+fun collectUses(doc, node, output, state, aliasSpan, depth) {
     state["visits"] += 1
     if state["visits"] > 16384 || depth > 64 {
         cli.Fail("incomplete: walk limit")
@@ -52,10 +52,10 @@ fun collectUses(doc, node, output, state, aliasSite, depth) {
         for key != null {
             let value = key.next
             if key.value == "uses" {
-                collectReference(doc, value, output, aliasSite)
+                collectReference(doc, value, output, aliasSpan)
             }
             else {
-                collectUses(doc, value, output, state, aliasSite, depth + 1)
+                collectUses(doc, value, output, state, aliasSpan, depth + 1)
             }
             key = value.next
         }
@@ -63,22 +63,22 @@ fun collectUses(doc, node, output, state, aliasSite, depth) {
     elseif node.kind == yaml.NodeKind.Sequence {
         let child = node.first
         for child != null {
-            collectUses(doc, child, output, state, aliasSite, depth + 1)
+            collectUses(doc, child, output, state, aliasSpan, depth + 1)
             child = child.next
         }
     }
     elseif node.kind == yaml.NodeKind.Alias {
-        let site = aliasSite
-        if site < 0 {
-            site = node.id
+        let span = aliasSpan
+        if span == null {
+            span = node.span
         }
-        collectUses(doc, yaml.NodeAt(doc, node.target), output, state, site, depth + 1)
+        collectUses(doc, yaml.NodeAt(doc, node.target), output, state, span, depth + 1)
     }
 
     state["active"][node.id] = false
 }
 
-fun collectReference(doc, value, output, aliasSite) {
+fun collectReference(doc, value, output, aliasSpan) {
     let at = value.span
     let target = value
     if target.kind == yaml.NodeKind.Alias {
@@ -90,10 +90,9 @@ fun collectReference(doc, value, output, aliasSite) {
 
     let item = {"text": target.value, "start": at.startByte, "end": at.endByte, "line": at.line, "column": at.column}
     // Keep the value span and report where its surrounding job or steps were reused.
-    if aliasSite >= 0 {
-        let useAt = yaml.Span(doc, aliasSite)
-        item["aliasStart"] = useAt.startByte
-        item["aliasEnd"] = useAt.endByte
+    if aliasSpan != null {
+        item["aliasStart"] = aliasSpan.startByte
+        item["aliasEnd"] = aliasSpan.endByte
     }
     list.Append(output, item)
 }
@@ -199,7 +198,7 @@ test "smoke traversal visits each use of a shared job" {
     let out = yaml.TryParse("jobs:\n  template: &job\n    steps:\n      - uses: actions/checkout@v4\n  first: *job\n  second: *job\n")
     let doc = out.document
     let results = []
-    collectUses(doc, yaml.NodeAt(doc, yaml.Root(doc)), results, {"active": {}, "visits": 0}, -1, 0)
+    collectUses(doc, yaml.NodeAt(doc, yaml.Root(doc)), results, {"active": {}, "visits": 0}, null, 0)
     test.Equal(Len(results), 3)
     test.Equal(results[1]["aliasStart"], 77)
     test.Equal(results[2]["aliasStart"], 92)
@@ -276,4 +275,19 @@ test "typed node kinds and structural links preserve document-local IDs" {
     test.Equal(yaml.NodeAt(doc, alias.target).span == sequence.span, true)
     test.Equal(yaml.NodeAt(doc, -1).kind == yaml.NodeKind.Invalid, true)
     test.Equal(yaml.Kind(doc, doc.count) == yaml.NodeKind.Invalid, true)
+}
+
+test "smoke traversal keeps the outermost alias use span" {
+    let out = yaml.TryParse("template: &steps\n  - uses: actions/checkout@v4\njob: &job\n  steps: *steps\nrepeat: *job\n")
+    test.Equal(out.ok, true)
+    let doc = out.document
+    let results = []
+    collectUses(doc, yaml.NodeAt(doc, yaml.Root(doc)), results, {"active": {}, "visits": 0}, null, 0)
+    test.Equal(Len(results), 3)
+    test.Equal(dict.Get(results[0], "aliasStart", -1), -1)
+    test.Equal(results[1]["aliasStart"], 66)
+    test.Equal(results[1]["aliasEnd"], 72)
+    test.Equal(results[2]["aliasStart"], 81)
+    test.Equal(results[2]["aliasEnd"], 85)
+    test.Equal(results[2]["start"], 27)
 }
