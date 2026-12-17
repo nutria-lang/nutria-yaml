@@ -14,7 +14,13 @@ fun nameEnd(c, a, b) Int {
     let i = a
     for i < b {
         let ch = c[i]
-        if !((ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || (ch >= "0" && ch <= "9") || ch == "-" || ch == "_") {
+        if !(
+            (ch >= "a" && ch <= "z") ||
+            (ch >= "A" && ch <= "Z") ||
+            (ch >= "0" && ch <= "9") ||
+            ch == "-" ||
+            ch == "_"
+        ) {
             break
         }
         i += 1
@@ -60,7 +66,11 @@ fun inline(ctx, at, end, depth, parentAnchor, flow) {
         if anchor != "" || stop == a + 1 {
             ret badInline(ctx, "invalid_alias", a)
         }
-        if stop < end && !horizontal(c[stop]) && !(flow && (c[stop] == "," || c[stop] == "]" || c[stop] == "}")) {
+        if stop < end && !horizontal(c[stop]) && !(flow && (
+                c[stop] == "," ||
+                c[stop] == "]" ||
+                c[stop] == "}"
+        )) {
             ret badInline(ctx, "invalid_alias", a)
         }
 
@@ -94,7 +104,11 @@ fun inline(ctx, at, end, depth, parentAnchor, flow) {
         if flow && (ch == "{" || ch == "[") {
             ret badInline(ctx, "invalid_flow_scalar", i)
         }
-        if ch == ":" && (i + 1 == end || horizontal(c[i + 1]) || (flow && text.Contains(",[]{}", c[i + 1]))) {
+        if ch == ":" && (
+            i + 1 == end ||
+            horizontal(c[i + 1]) ||
+            (flow && text.Contains(",[]{}", c[i + 1]))
+        ) {
             ret badInline(ctx, "unexpected_colon", i)
         }
         if ch < " " && ch != "\t" {

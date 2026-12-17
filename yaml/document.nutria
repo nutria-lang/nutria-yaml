@@ -4,10 +4,22 @@ import collections/list
 import io/text
 
 // Byte offsets are zero-based and half-open. Display positions are one-based Unicode columns.
-rec SourceSpan { startByte: Int, endByte: Int, line: Int, column: Int, endLine: Int, endColumn: Int }
+rec SourceSpan {
+    startByte: Int,
+    endByte: Int,
+    line: Int,
+    column: Int,
+    endLine: Int,
+    endColumn: Int
+}
 
 // Stock Nutria cannot construct a Result. Use a read-only record for parse failures.
-rec ParseOutcome { ok: Bool, document, code: String, span }
+rec ParseOutcome {
+    ok: Bool,
+    document,
+    code: String,
+    span
+}
 
 // The public document stores only immutable records, IDs, and scalars. The mutable node arena is discarded after parsing.
 rec Document { root: Int, index, count: Int }
@@ -15,11 +27,24 @@ rec Document { root: Int, index, count: Int }
 enum NodeKind { Invalid, Mapping, Sequence, Scalar, Alias }
 
 // Child and sibling links are read-only Nodes or null. Alias targets remain IDs.
-rec Node { id: Int, kind: NodeKind, value: String, span, target: Int, first, next }
+rec Node {
+    id: Int,
+    kind: NodeKind,
+    value: String,
+    span,
+    target: Int,
+    first,
+    next
+}
 rec branch { left, right }
 
 // Rows are indexed by code points: end excludes CRLF; after includes it.
-rec row { start: Int, body: Int, end: Int, after: Int }
+rec row {
+    start: Int,
+    body: Int,
+    end: Int,
+    after: Int
+}
 rec point { offset: Int, line: Int, column: Int }
 rec inlineValue { id: Int, end: Int }
 
@@ -69,7 +94,15 @@ fun Items(doc, id: Int) {
 // Fetch a read-only Node by ID. Its structural links can be followed without another lookup.
 fun NodeAt(doc, id: Int) {
     if id < 0 || id >= doc.count {
-        ret Node { id: -1, kind: NodeKind.Invalid, value: "", span: zeroSpan(), target: -1, first: null, next: null }
+        ret Node {
+            id: -1,
+            kind: NodeKind.Invalid,
+            value: "",
+            span: zeroSpan(),
+            target: -1,
+            first: null,
+            next: null
+        }
     }
 
     let lo = 0
@@ -103,7 +136,15 @@ fun freeze(ctx, start, end, frozen, last) {
         if next >= 0 {
             nextNode = frozen[last - next]
         }
-        let ready = Node { id: start, kind: entry["kind"], value: entry["value"], span: makeSpan(ctx, entry["start"], entry["end"]), first: firstNode, next: nextNode, target: entry["target"] }
+        let ready = Node {
+            id: start,
+            kind: entry["kind"],
+            value: entry["value"],
+            span: makeSpan(ctx, entry["start"], entry["end"]),
+            first: firstNode,
+            next: nextNode,
+            target: entry["target"]
+        }
         list.Append(frozen, ready)
         ret ready
     }
@@ -113,12 +154,26 @@ fun freeze(ctx, start, end, frozen, last) {
     ret branch { left: left, right: right }
 }
 
-fun zeroSpan() { ret SourceSpan { startByte: 0, endByte: 0, line: 1, column: 1, endLine: 1, endColumn: 1 } }
+fun zeroSpan() { ret SourceSpan {
+        startByte: 0,
+        endByte: 0,
+        line: 1,
+        column: 1,
+        endLine: 1,
+        endColumn: 1
+} }
 
 fun makeSpan(ctx, a, b) {
     let start = atPoint(ctx, a)
     let finish = atPoint(ctx, b)
-    ret SourceSpan { startByte: start.offset, endByte: finish.offset, line: start.line, column: start.column, endLine: finish.line, endColumn: finish.column }
+    ret SourceSpan {
+        startByte: start.offset,
+        endByte: finish.offset,
+        line: start.line,
+        column: start.column,
+        endLine: finish.line,
+        endColumn: finish.column
+    }
 }
 
 // Locate the row and map back to the original UTF-8 input; never infer ranges from decoded text.
@@ -251,7 +306,12 @@ fun addRow(rows, chars, start, stop, after) {
     }
     let body = start
     for body < finish && chars[body] == " " { body += 1 }
-    list.Append(rows, row { start: start, body: body, end: finish, after: after })
+    list.Append(rows, row {
+            start: start,
+            body: body,
+            end: finish,
+            after: after
+    })
 }
 
 // A single scan builds the indexed character buffer and exact input byte offsets.
@@ -323,7 +383,12 @@ fun tokenize(source) {
 fun TryParse(source: String) {
     let ctx = tokenize(source)
     if ctx == null {
-        ret ParseOutcome { ok: false, document: null, code: "byte_limit", span: zeroSpan() }
+        ret ParseOutcome {
+            ok: false,
+            document: null,
+            code: "byte_limit",
+            span: zeroSpan()
+        }
     }
 
     let root = -1
@@ -332,11 +397,21 @@ fun TryParse(source: String) {
     }
     if root < 0 {
         let at = ctx["at"]
-        ret ParseOutcome { ok: false, document: null, code: ctx["code"], span: makeSpan(ctx, at, at) }
+        ret ParseOutcome {
+            ok: false,
+            document: null,
+            code: ctx["code"],
+            span: makeSpan(ctx, at, at)
+        }
     }
 
     let count = Len(ctx["nodes"])
-    ret ParseOutcome { ok: true, document: Document { root: root, index: freeze(ctx, 0, count, [], count - 1), count: count }, code: "", span: spanForRoot(ctx, root) }
+    ret ParseOutcome {
+        ok: true,
+        document: Document { root: root, index: freeze(ctx, 0, count, [], count - 1), count: count },
+        code: "",
+        span: spanForRoot(ctx, root)
+    }
 }
 
 fun spanForRoot(ctx, root) {
