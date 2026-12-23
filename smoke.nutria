@@ -23,7 +23,7 @@ fun Main() {
             }
             if Len(args) == 2 {
                 Println("ok")
-                ret
+                return
             }
 
             let output = []

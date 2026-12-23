@@ -18,11 +18,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install verified Nutria v0.36.0
+      - name: Install verified Nutria v0.50.0
         shell: bash
         env:
-          NUTRIA_VERSION: v0.36.0
-          NUTRIA_LINUX_AMD64_SHA256: f4cbf3998325f9a466d79b75d55225b4dc1b5f032a188213ecb1ecd7bf0f1abb
+          NUTRIA_VERSION: v0.50.0
+          NUTRIA_LINUX_AMD64_SHA256: 400e274f0a2534115963bce8507e0b3136773f3b061df30af475acd52d919e01
         run: |
           install_dir="$(mktemp -d "$RUNNER_TEMP/nutria-cli.XXXXXX")"
           asset="nutria-$NUTRIA_VERSION-linux-amd64.tar.gz"
