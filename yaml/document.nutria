@@ -4,7 +4,7 @@ import collections/list
 import io/text
 
 // Byte offsets are zero-based and half-open. Display positions are one-based Unicode columns.
-rec SourceSpan {
+record SourceSpan {
     startByte: Int,
     endByte: Int,
     line: Int,
@@ -14,7 +14,7 @@ rec SourceSpan {
 }
 
 // Stock Nutria cannot construct a Result. Use a read-only record for parse failures.
-rec ParseOutcome {
+record ParseOutcome {
     ok: Bool,
     document,
     code: String,
@@ -22,12 +22,12 @@ rec ParseOutcome {
 }
 
 // The public document stores only immutable records, IDs, and scalars. The mutable node arena is discarded after parsing.
-rec Document { root: Int, index, count: Int }
+record Document { root: Int, index, count: Int }
 // Invalid is returned for an ID outside the document.
 enum NodeKind { Invalid, Mapping, Sequence, Scalar, Alias }
 
 // Child and sibling links are read-only Nodes or null. Alias targets remain IDs.
-rec Node {
+record Node {
     id: Int,
     kind: NodeKind,
     value: String,
@@ -36,36 +36,36 @@ rec Node {
     first,
     next
 }
-rec branch { left, right }
+record branch { left, right }
 
 // Rows are indexed by code points: end excludes CRLF; after includes it.
-rec row {
+record row {
     start: Int,
     body: Int,
     end: Int,
     after: Int
 }
-rec point { offset: Int, line: Int, column: Int }
-rec inlineValue { id: Int, end: Int }
+record point { offset: Int, line: Int, column: Int }
+record inlineValue { id: Int, end: Int }
 
 // Root returns the root node ID, which is valid only within its document.
-fun Root(doc) Int { ret doc.root }
+fun Root(doc) Int { return doc.root }
 
-fun Kind(doc, id: Int) NodeKind { ret NodeAt(doc, id).kind }
+fun Kind(doc, id: Int) NodeKind { return NodeAt(doc, id).kind }
 
-fun Text(doc, id: Int) String { ret NodeAt(doc, id).value }
+fun Text(doc, id: Int) String { return NodeAt(doc, id).value }
 
-fun Span(doc, id: Int) { ret NodeAt(doc, id).span }
+fun Span(doc, id: Int) { return NodeAt(doc, id).span }
 
 // AliasTarget returns the linked anchor node ID, or -1 for a non-alias.
-fun AliasTarget(doc, id: Int) Int { ret NodeAt(doc, id).target }
+fun AliasTarget(doc, id: Int) Int { return NodeAt(doc, id).target }
 
 // Keys and values alternate in the sibling chain; no lookup can silently drop a duplicate key.
 fun Entries(doc, id: Int) {
     let result = []
     let parent = NodeAt(doc, id)
     if parent.kind != NodeKind.Mapping {
-        ret result
+        return result
     }
     let key = parent.first
     for key != null {
@@ -73,7 +73,7 @@ fun Entries(doc, id: Int) {
         list.Append(result, (key.id, value.id))
         key = value.next
     }
-    ret result
+    return result
 }
 
 // Return a fresh list so callers can rearrange their view without changing the document.
@@ -81,20 +81,20 @@ fun Items(doc, id: Int) {
     let result = []
     let parent = NodeAt(doc, id)
     if parent.kind != NodeKind.Sequence {
-        ret result
+        return result
     }
     let item = parent.first
     for item != null {
         list.Append(result, item.id)
         item = item.next
     }
-    ret result
+    return result
 }
 
 // Fetch a read-only Node by ID. Its structural links can be followed without another lookup.
 fun NodeAt(doc, id: Int) {
     if id < 0 || id >= doc.count {
-        ret Node {
+        return Node {
             id: -1,
             kind: NodeKind.Invalid,
             value: "",
@@ -119,7 +119,7 @@ fun NodeAt(doc, id: Int) {
             lo = mid
         }
     }
-    ret tree
+    return tree
 }
 
 // Structural links always point to higher IDs, so freeze right to left.
@@ -146,15 +146,15 @@ fun freeze(ctx, start, end, frozen, last) {
             target: entry["target"]
         }
         list.Append(frozen, ready)
-        ret ready
+        return ready
     }
     let mid = (start + end) / 2
     let right = freeze(ctx, mid, end, frozen, last)
     let left = freeze(ctx, start, mid, frozen, last)
-    ret branch { left: left, right: right }
+    return branch { left: left, right: right }
 }
 
-fun zeroSpan() { ret SourceSpan {
+fun zeroSpan() { return SourceSpan {
         startByte: 0,
         endByte: 0,
         line: 1,
@@ -166,7 +166,7 @@ fun zeroSpan() { ret SourceSpan {
 fun makeSpan(ctx, a, b) {
     let start = atPoint(ctx, a)
     let finish = atPoint(ctx, b)
-    ret SourceSpan {
+    return SourceSpan {
         startByte: start.offset,
         endByte: finish.offset,
         line: start.line,
@@ -180,7 +180,7 @@ fun makeSpan(ctx, a, b) {
 fun atPoint(ctx, at) {
     let lines = ctx["lines"]
     if Len(lines) == 1 {
-        ret point { offset: ctx["bytes"][at], line: 1, column: at - lines[0].start + 1 }
+        return point { offset: ctx["bytes"][at], line: 1, column: at - lines[0].start + 1 }
     }
     let lo = ctx["hint"]
     // Adjacent nodes often share a row or are one row apart. Parent spans can jump farther.
@@ -198,7 +198,7 @@ fun atPoint(ctx, at) {
     if column < 1 {
         column = 1
     }
-    ret point { offset: ctx["bytes"][at], line: lo + 1, column: column }
+    return point { offset: ctx["bytes"][at], line: lo + 1, column: column }
 }
 
 fun findRow(lines, at) Int {
@@ -213,7 +213,7 @@ fun findRow(lines, at) Int {
             hi = mid
         }
     }
-    ret lo
+    return lo
 }
 
 // Keep the first error. Outer parser frames must not replace a more precise location.
@@ -222,7 +222,7 @@ fun fail(ctx, code, at) Int {
         ctx["code"] = code
         ctx["at"] = at
     }
-    ret -1
+    return -1
 }
 
 // Binding on node creation lets aliases point to the latest preceding definition, even before its children are read.
@@ -230,13 +230,13 @@ fun create(ctx, k: NodeKind, at, anchor) Int {
     let nodes = ctx["nodes"]
     let id = Len(nodes)
     if id >= 8192 {
-        ret fail(ctx, "node_limit", at)
+        return fail(ctx, "node_limit", at)
     }
     list.Append(nodes, {"kind": k, "value": "", "start": at, "end": at, "target": -1, "next": -1, "first": -1})
     if anchor != "" {
         ctx["anchors"][anchor] = id
     }
-    ret id
+    return id
 }
 
 fun link(ctx, parent, prev, id) {
@@ -252,31 +252,31 @@ fun link(ctx, parent, prev, id) {
 
 fun cut(ctx, a, b) String {
     if a >= b {
-        ret ""
+        return ""
     }
-    ret text.Join(list.Slice(ctx["chars"], a, b), "")
+    return text.Join(list.Slice(ctx["chars"], a, b), "")
 }
 
-fun horizontal(ch) Bool { ret ch == " " || ch == "\t" }
+fun horizontal(ch) Bool { return ch == " " || ch == "\t" }
 
 fun skipSpace(chars, a, b) Int {
     let i = a
     for i < b && horizontal(chars[i]) { i += 1 }
-    ret i
+    return i
 }
 
 fun trimEnd(chars, a, b) Int {
     let i = b
     for i > a && horizontal(chars[i - 1]) { i -= 1 }
-    ret i
+    return i
 }
 
 fun inlineEnd(chars, a, b) Bool {
-    ret a >= b || chars[a] == "#"
+    return a >= b || chars[a] == "#"
 }
 
 fun trivia(ctx, r) Bool {
-    ret r.body >= r.end || ctx["chars"][r.body] == "#"
+    return r.body >= r.end || ctx["chars"][r.body] == "#"
 }
 
 fun skipTrivia(ctx) {
@@ -287,17 +287,17 @@ fun skipTrivia(ctx) {
 }
 
 fun dash(chars, at, end) Bool {
-    ret at < end && chars[at] == "-" && (at + 1 == end || horizontal(chars[at + 1]))
+    return at < end && chars[at] == "-" && (at + 1 == end || horizontal(chars[at + 1]))
 }
 
 fun marker(ctx, r, ch) Bool {
     let c = ctx["chars"]
     let i = r.body
-    ret i == r.start && i + 3 <= r.end && c[i] == ch && c[i + 1] == ch && c[i + 2] == ch &&
+    return i == r.start && i + 3 <= r.end && c[i] == ch && c[i + 1] == ch && c[i + 2] == ch &&
     (i + 3 == r.end || horizontal(c[i + 3]))
 }
 
-fun indentation(r) Int { ret r.body - r.start }
+fun indentation(r) Int { return r.body - r.start }
 
 fun addRow(rows, chars, start, stop, after) {
     let finish = stop
@@ -328,7 +328,7 @@ fun tokenize(source) {
     let issueAt = 0
     for ch := source {
         if total >= 65536 {
-            ret null
+            return null
         }
         list.Append(chars, ch)
         list.Append(bytes, total)
@@ -368,7 +368,7 @@ fun tokenize(source) {
         at += 1
     }
     if total > 65536 {
-        ret null
+        return null
     }
     if carriage && issue == "" {
         issue = "unsupported_bare_cr"
@@ -376,14 +376,14 @@ fun tokenize(source) {
     }
     addRow(lines, chars, start, at, at)
     list.Append(bytes, total)
-    ret {"chars": chars, "bytes": bytes, "lines": lines, "nodes": [], "anchors": {}, "row": 0, "hint": 0, "code": issue, "at": issueAt}
+    return {"chars": chars, "bytes": bytes, "lines": lines, "nodes": [], "anchors": {}, "row": 0, "hint": 0, "code": issue, "at": issueAt}
 }
 
 // Publish a document only after the entire input has been checked. Runtime budget failures still stop the script.
 fun TryParse(source: String) {
     let ctx = tokenize(source)
     if ctx == null {
-        ret ParseOutcome {
+        return ParseOutcome {
             ok: false,
             document: null,
             code: "byte_limit",
@@ -397,7 +397,7 @@ fun TryParse(source: String) {
     }
     if root < 0 {
         let at = ctx["at"]
-        ret ParseOutcome {
+        return ParseOutcome {
             ok: false,
             document: null,
             code: ctx["code"],
@@ -406,7 +406,7 @@ fun TryParse(source: String) {
     }
 
     let count = Len(ctx["nodes"])
-    ret ParseOutcome {
+    return ParseOutcome {
         ok: true,
         document: Document { root: root, index: freeze(ctx, 0, count, [], count - 1), count: count },
         code: "",
@@ -416,5 +416,5 @@ fun TryParse(source: String) {
 
 fun spanForRoot(ctx, root) {
     let rootNode = ctx["nodes"][root]
-    ret makeSpan(ctx, rootNode["start"], rootNode["end"])
+    return makeSpan(ctx, rootNode["start"], rootNode["end"])
 }

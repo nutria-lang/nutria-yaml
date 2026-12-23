@@ -4,7 +4,14 @@ A source-aware YAML **prototype** written in Nutria, outside the interpreter. Th
 
 ## Try it
 
-From this checkout with a stock Nutria binary:
+From this checkout with Nutria v0.50.0 (the version used by CI):
+
+~~~sh
+brew install nutria-lang/brew/nutria
+nutria --version
+~~~
+
+Or [download the v0.50.0 standalone binary](https://github.com/nutria-lang/nutriac/releases/tag/v0.50.0). Then run:
 
 ~~~sh
 nutria --check smoke.nutria
@@ -23,7 +30,7 @@ fun inspect(source: String) {
     let parsed = yaml.TryParse(source)
     if !parsed.ok {
         Println(parsed.code, parsed.span.line, parsed.span.column)
-        ret
+        return
     }
     let doc = parsed.document
     for entry := yaml.Entries(doc, yaml.Root(doc)) {

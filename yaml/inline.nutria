@@ -7,7 +7,7 @@ import enc/json
 
 fun badInline(ctx, code, at) {
     let _ = fail(ctx, code, at)
-    ret inlineValue { id: -1, end: at }
+    return inlineValue { id: -1, end: at }
 }
 
 fun nameEnd(c, a, b) Int {
@@ -25,71 +25,71 @@ fun nameEnd(c, a, b) Int {
         }
         i += 1
     }
-    ret i
+    return i
 }
 
 fun inline(ctx, at, end, depth, parentAnchor, flow) {
     if depth > 32 {
-        ret badInline(ctx, "depth_limit", at)
+        return badInline(ctx, "depth_limit", at)
     }
     let c = ctx["chars"]
     if at >= end {
-        ret badInline(ctx, "expected_value", at)
+        return badInline(ctx, "expected_value", at)
     }
     let a = at
 
     let anchor = parentAnchor
     if c[a] == "&" {
         if anchor != "" {
-            ret badInline(ctx, "unsupported_properties", a)
+            return badInline(ctx, "unsupported_properties", a)
         }
         let stop = nameEnd(c, a + 1, end)
         if stop == a + 1 || stop == end || !horizontal(c[stop]) {
-            ret badInline(ctx, "invalid_anchor", a)
+            return badInline(ctx, "invalid_anchor", a)
         }
         anchor = cut(ctx, a + 1, stop)
         a = skipSpace(c, stop, end)
         if a >= end {
-            ret badInline(ctx, "expected_value", a)
+            return badInline(ctx, "expected_value", a)
         }
     }
 
     let head = c[a]
     if head == "[" || head == "{" {
-        ret flowItems(ctx, a, end, depth, anchor)
+        return flowItems(ctx, a, end, depth, anchor)
     }
     if head == "\"" || head == "'" {
-        ret quoted(ctx, a, end, anchor)
+        return quoted(ctx, a, end, anchor)
     }
     if head == "*" {
         let stop = nameEnd(c, a + 1, end)
         if anchor != "" || stop == a + 1 {
-            ret badInline(ctx, "invalid_alias", a)
+            return badInline(ctx, "invalid_alias", a)
         }
         if stop < end && !horizontal(c[stop]) && !(flow && (
                 c[stop] == "," ||
                 c[stop] == "]" ||
                 c[stop] == "}"
         )) {
-            ret badInline(ctx, "invalid_alias", a)
+            return badInline(ctx, "invalid_alias", a)
         }
 
         let target = dict.Get(ctx["anchors"], cut(ctx, a + 1, stop), -1)
         if target < 0 {
-            ret badInline(ctx, "undefined_alias", a)
+            return badInline(ctx, "undefined_alias", a)
         }
         let id = create(ctx, NodeKind.Alias, a, "")
         if id < 0 {
-            ret inlineValue { id: -1, end: a }
+            return inlineValue { id: -1, end: a }
         }
         let n = ctx["nodes"][id]
         n["target"] = target
         n["end"] = stop
-        ret inlineValue { id: id, end: stop }
+        return inlineValue { id: id, end: stop }
     }
     if text.Contains("!%@`&*{}[],|>	", head) ||
     ((head == "?" || head == ":" || head == "-") && (a + 1 == end || horizontal(c[a + 1]))) {
-        ret badInline(ctx, "unsupported_syntax", a)
+        return badInline(ctx, "unsupported_syntax", a)
     }
 
     let i = a
@@ -102,33 +102,33 @@ fun inline(ctx, at, end, depth, parentAnchor, flow) {
             break
         }
         if flow && (ch == "{" || ch == "[") {
-            ret badInline(ctx, "invalid_flow_scalar", i)
+            return badInline(ctx, "invalid_flow_scalar", i)
         }
         if ch == ":" && (
             i + 1 == end ||
             horizontal(c[i + 1]) ||
             (flow && text.Contains(",[]{}", c[i + 1]))
         ) {
-            ret badInline(ctx, "unexpected_colon", i)
+            return badInline(ctx, "unexpected_colon", i)
         }
         if ch < " " && ch != "\t" {
-            ret badInline(ctx, "invalid_character", i)
+            return badInline(ctx, "invalid_character", i)
         }
         i += 1
     }
 
     let stop = trimEnd(c, a, i)
     if stop == a {
-        ret badInline(ctx, "expected_value", a)
+        return badInline(ctx, "expected_value", a)
     }
     let id = create(ctx, NodeKind.Scalar, a, anchor)
     if id < 0 {
-        ret inlineValue { id: -1, end: a }
+        return inlineValue { id: -1, end: a }
     }
     let n = ctx["nodes"][id]
     n["value"] = cut(ctx, a, stop)
     n["end"] = stop
-    ret inlineValue { id: id, end: stop }
+    return inlineValue { id: id, end: stop }
 }
 
 // Flow collections are limited to the current source row. Missing closing punctuation is an error, not an empty collection.
@@ -143,7 +143,7 @@ fun flowItems(ctx, at, end, depth, anchor) {
     }
     let id = create(ctx, k, at, anchor)
     if id < 0 {
-        ret inlineValue { id: -1, end: at }
+        return inlineValue { id: -1, end: at }
     }
 
     let prev = -1
@@ -151,24 +151,24 @@ fun flowItems(ctx, at, end, depth, anchor) {
     for p < end {
         if c[p] == closing {
             ctx["nodes"][id]["end"] = p + 1
-            ret inlineValue { id: id, end: p + 1 }
+            return inlineValue { id: id, end: p + 1 }
         }
 
         if isMap {
             let colon = keyColon(c, p, end, true)
             if colon <= p {
-                ret badInline(ctx, "unsupported_flow_key", p)
+                return badInline(ctx, "unsupported_flow_key", p)
             }
             let limit = trimEnd(c, p, colon)
             if limit - p == 2 && c[p] == "<" && c[p + 1] == "<" {
-                ret badInline(ctx, "unsupported_merge_key", p)
+                return badInline(ctx, "unsupported_merge_key", p)
             }
             let key = inline(ctx, p, limit, depth + 1, "", true)
             if key.id < 0 {
-                ret key
+                return key
             }
             if key.end != limit || ctx["nodes"][key.id]["kind"] != NodeKind.Scalar {
-                ret badInline(ctx, "unsupported_flow_key", p)
+                return badInline(ctx, "unsupported_flow_key", p)
             }
             link(ctx, id, prev, key.id)
             prev = key.id
@@ -176,14 +176,14 @@ fun flowItems(ctx, at, end, depth, anchor) {
             if p < end && (c[p] == closing || c[p] == ",") {
                 let empty = create(ctx, NodeKind.Scalar, colon + 1, "")
                 if empty < 0 {
-                    ret inlineValue { id: -1, end: p }
+                    return inlineValue { id: -1, end: p }
                 }
                 link(ctx, id, prev, empty)
                 prev = empty
             } else {
                 let val = inline(ctx, p, end, depth + 1, "", true)
                 if val.id < 0 {
-                    ret val
+                    return val
                 }
                 link(ctx, id, prev, val.id)
                 prev = val.id
@@ -192,7 +192,7 @@ fun flowItems(ctx, at, end, depth, anchor) {
         } else {
             let val = inline(ctx, p, end, depth + 1, "", true)
             if val.id < 0 {
-                ret val
+                return val
             }
             link(ctx, id, prev, val.id)
             prev = val.id
@@ -206,10 +206,10 @@ fun flowItems(ctx, at, end, depth, anchor) {
             p = skipSpace(c, p + 1, end)
         }
         elseif c[p] != closing {
-            ret badInline(ctx, "expected_flow_separator", p)
+            return badInline(ctx, "expected_flow_separator", p)
         }
     }
-    ret badInline(ctx, "unterminated_flow", end)
+    return badInline(ctx, "unterminated_flow", end)
 }
 
 // Copy unchanged text in runs and decode only escapes; keep the span on the original quoted token.
@@ -232,7 +232,7 @@ fun quoted(ctx, at, end, anchor) {
             }
             let id = create(ctx, NodeKind.Scalar, at, anchor)
             if id < 0 {
-                ret inlineValue { id: -1, end: at }
+                return inlineValue { id: -1, end: at }
             }
             let n = ctx["nodes"][id]
             let last = cut(ctx, segment, i)
@@ -244,16 +244,16 @@ fun quoted(ctx, at, end, anchor) {
                 n["value"] = text.Join(parts, "")
             }
             n["end"] = i + 1
-            ret inlineValue { id: id, end: i + 1 }
+            return inlineValue { id: id, end: i + 1 }
         }
 
         if q == "\"" && ch == "\\" {
             if i + 1 >= end {
-                ret badInline(ctx, "unsupported_multiline_quote", i)
+                return badInline(ctx, "unsupported_multiline_quote", i)
             }
             let (value, stop) = escape(ctx, i + 1, end)
             if stop < 0 {
-                ret badInline(ctx, "invalid_escape", i)
+                return badInline(ctx, "invalid_escape", i)
             }
             list.Append(parts, cut(ctx, segment, i))
             list.Append(parts, value)
@@ -262,35 +262,35 @@ fun quoted(ctx, at, end, anchor) {
             continue
         }
         if ch < " " && ch != "\t" {
-            ret badInline(ctx, "invalid_character", i)
+            return badInline(ctx, "invalid_character", i)
         }
         i += 1
     }
-    ret badInline(ctx, "unterminated_quote", at)
+    return badInline(ctx, "unterminated_quote", at)
 }
 
 fun escape(ctx, at, end) {
     let c = ctx["chars"]
     let ch = c[at]
     match ch {
-        case "0" { ret ("\x00", at + 1) }
-        case "a" { ret ("\x07", at + 1) }
-        case "b" { ret ("\b", at + 1) }
-        case "t" { ret ("\t", at + 1) }
-        case "\t" { ret ("\t", at + 1) }
-        case "n" { ret ("\n", at + 1) }
-        case "v" { ret ("\x0b", at + 1) }
-        case "f" { ret ("\f", at + 1) }
-        case "r" { ret ("\r", at + 1) }
-        case "e" { ret ("\x1b", at + 1) }
-        case " " { ret (" ", at + 1) }
-        case "\"" { ret ("\"", at + 1) }
-        case "/" { ret ("/", at + 1) }
-        case "\\" { ret ("\\", at + 1) }
-        case "N" { ret ("\u0085", at + 1) }
-        case "_" { ret ("\u00a0", at + 1) }
-        case "L" { ret ("\u2028", at + 1) }
-        case "P" { ret ("\u2029", at + 1) }
+        case "0" { return ("\x00", at + 1) }
+        case "a" { return ("\x07", at + 1) }
+        case "b" { return ("\b", at + 1) }
+        case "t" { return ("\t", at + 1) }
+        case "\t" { return ("\t", at + 1) }
+        case "n" { return ("\n", at + 1) }
+        case "v" { return ("\x0b", at + 1) }
+        case "f" { return ("\f", at + 1) }
+        case "r" { return ("\r", at + 1) }
+        case "e" { return ("\x1b", at + 1) }
+        case " " { return (" ", at + 1) }
+        case "\"" { return ("\"", at + 1) }
+        case "/" { return ("/", at + 1) }
+        case "\\" { return ("\\", at + 1) }
+        case "N" { return ("\u0085", at + 1) }
+        case "_" { return ("\u00a0", at + 1) }
+        case "L" { return ("\u2028", at + 1) }
+        case "P" { return ("\u2029", at + 1) }
         else {}
     }
 
@@ -305,24 +305,24 @@ fun escape(ctx, at, end) {
         digits = 8
     }
     else {
-        ret ("", -1)
+        return ("", -1)
     }
     let stop = at + 1 + digits
     if stop > end {
-        ret ("", -1)
+        return ("", -1)
     }
 
     let code = 0
     for i := (at + 1)..<stop {
         let value = hexNibble(c[i])
         if value < 0 {
-            ret ("", -1)
+            return ("", -1)
         }
         code = code * 16 + value
     }
     // Only valid Unicode scalar values reach the JSON decoder. Non-BMP values are passed as a JSON surrogate pair.
     if code > 1114111 || (code >= 55296 && code <= 57343) {
-        ret ("", -1)
+        return ("", -1)
     }
     let raw = ""
     if code <= 65535 {
@@ -332,24 +332,24 @@ fun escape(ctx, at, end) {
         let adjusted = code - 65536
         raw = hexEscape(55296 + adjusted / 1024) + hexEscape(56320 + adjusted % 1024)
     }
-    ret (json.Loads("\"" + raw + "\""), stop)
+    return (json.Loads("\"" + raw + "\""), stop)
 }
 
 fun hexNibble(ch) Int {
     for i, digit := "0123456789abcdef" {
         if ch == digit {
-            ret i
+            return i
         }
     }
     for i, digit := "ABCDEF" {
         if ch == digit {
-            ret i + 10
+            return i + 10
         }
     }
-    ret -1
+    return -1
 }
 
 fun hexEscape(code) String {
     let alphabet = "0123456789abcdef"
-    ret "\\u" + alphabet[(code >> 12) & 15] + alphabet[(code >> 8) & 15] + alphabet[(code >> 4) & 15] + alphabet[code & 15]
+    return "\\u" + alphabet[(code >> 12) & 15] + alphabet[(code >> 8) & 15] + alphabet[(code >> 4) & 15] + alphabet[code & 15]
 }
